@@ -27,6 +27,7 @@ func TestProfileProblems(t *testing.T) {
 		{"numeric status", strings.Replace(goodOKF, "type: Guide", "type: Guide\nstatus: 42", 1), "status must be a string"},
 		{"scalar generated", strings.Replace(goodOKF, "generated:\n  by: human:test\n  at: 2026-11-17T12:00:00Z\n", "generated: yes\n", 1), "generated must be a mapping"},
 		{"missing actor", strings.Replace(goodOKF, "  by: human:test\n", "", 1), "generated.by must be a non-empty string"},
+		{"invalid offset", strings.Replace(goodOKF, "2026-11-17T12:00:00Z", "'2026-11-17T12:00:00+00:60'", 1), "generated.at must be an RFC 3339 timestamp"},
 		{"no offset", strings.Replace(goodOKF, "2026-11-17T12:00:00Z", "'2026-11-17T12:00:00'", 1), "generated.at must be an RFC 3339 timestamp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
