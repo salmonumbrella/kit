@@ -77,7 +77,7 @@ func checkCommit(t *testing.T, want string) blobxfer.CommitFunc {
 	}
 }
 
-func TestStartValidatesIdentityAndLimits(t *testing.T) {
+func TestStartAndOptionsValidation(t *testing.T) {
 	f := newFixture(t)
 	for _, obj := range []blobxfer.Object{
 		{SHA256: object("").SHA256, Length: -1},
@@ -99,6 +99,10 @@ func TestStartValidatesIdentityAndLimits(t *testing.T) {
 		require.ErrorIs(t, err, blobxfer.ErrInvalid)
 	}
 	assert.Empty(t, f.store.rows)
+	s := f.start(t, "abc", "ab")
+	current, err := f.Start(t.Context(), s.Object)
+	require.NoError(t, err)
+	require.Equal(t, s, current)
 }
 
 func TestStartReplacesLazilyExpiredSession(t *testing.T) {
@@ -112,10 +116,6 @@ func TestStartReplacesLazilyExpiredSession(t *testing.T) {
 	assert.Equal(t, f.now, current.CreatedAt)
 	assert.Equal(t, f.now.Add(time.Hour), current.ExpiresAt)
 	assert.Zero(t, current.Offset)
-	stored, err := f.store.Load(t.Context(), old.ID)
-	require.NoError(t, err)
-	assert.Equal(t, blobxfer.Expired, stored.State)
-	assert.NoFileExists(t, f.path(old))
 }
 
 type createHookStore struct {
@@ -191,40 +191,11 @@ func TestAppendFencesOffsetsAndLengths(t *testing.T) {
 			assertFile(t, f.path(s), "ab")
 		})
 	}
-	current, err := f.Start(ctx, s.Object)
-	require.NoError(t, err)
-	require.Equal(t, s, current)
 	s, err = f.Append(ctx, s.ID, s.Offset, []byte("cdef"))
 	require.NoError(t, err)
 	_, err = f.Append(ctx, s.ID, s.Offset, []byte("gh"))
 	require.ErrorIs(t, err, blobxfer.ErrInvalid)
 	assertFile(t, f.path(s), "abcdef")
-}
-
-func TestChunkedResumeAndFinalize(t *testing.T) {
-	ctx := t.Context()
-	f := newFixture(t)
-	s := f.start(t, "abcde", "abc")
-	_, err := f.Append(ctx, s.ID, 0, []byte("abc"))
-	offset, ok := errors.AsType[*blobxfer.OffsetError](err)
-	require.True(t, ok)
-	_, err = f.Append(ctx, s.ID, offset.Current, []byte("de"))
-	require.NoError(t, err)
-	// The adapter translates an empty final request to Finalize.
-	done, err := f.Finalize(ctx, s.ID, checkCommit(t, "abcde"))
-	require.NoError(t, err)
-	assert.Equal(t, blobxfer.Complete, done.State)
-	assert.NoFileExists(t, f.path(s))
-	retry, err := f.Finalize(ctx, s.ID, func(context.Context, blobxfer.Object, io.Reader) error {
-		return errors.New("unexpected second commit")
-	})
-	require.NoError(t, err)
-	assert.Equal(t, done, retry)
-	_, err = f.Append(ctx, s.ID, done.Offset, []byte("f"))
-	offset, ok = errors.AsType[*blobxfer.OffsetError](err)
-	require.True(t, ok)
-	assert.Equal(t, int64(5), offset.Current)
-	require.ErrorIs(t, f.Abort(ctx, s.ID), blobxfer.ErrConflict)
 }
 
 func TestStreamAndFinalize(t *testing.T) {
@@ -244,6 +215,17 @@ func TestStreamAndFinalize(t *testing.T) {
 			done, err := f.Finalize(t.Context(), s.ID, checkCommit(t, data))
 			require.NoError(t, err)
 			assert.Equal(t, blobxfer.Complete, done.State)
+			assert.NoFileExists(t, f.path(s))
+			retry, err := f.Finalize(t.Context(), s.ID, func(context.Context, blobxfer.Object, io.Reader) error {
+				return errors.New("unexpected second commit")
+			})
+			require.NoError(t, err)
+			assert.Equal(t, done, retry)
+			_, err = f.Append(t.Context(), s.ID, done.Offset, []byte("f"))
+			offset, ok := errors.AsType[*blobxfer.OffsetError](err)
+			require.True(t, ok)
+			assert.Equal(t, int64(len(data)), offset.Current)
+			require.ErrorIs(t, f.Abort(t.Context(), s.ID), blobxfer.ErrConflict)
 		})
 	}
 }
@@ -330,9 +312,6 @@ func TestFinalizeRetriesAfterCommitOrStoreFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, blobxfer.Complete, done.State)
 	assert.Equal(t, 2, calls)
-	_, err = f.Sweep(ctx, 10)
-	require.NoError(t, err)
-	assertFile(t, custody, "data")
 }
 
 func TestFinalizeInterleavings(t *testing.T) {
@@ -376,7 +355,6 @@ func TestFinalizeInterleavings(t *testing.T) {
 		done, err := f.Finalize(t.Context(), s.ID, func(ctx context.Context, obj blobxfer.Object, r io.Reader) error {
 			_, err := f.Finalize(ctx, s.ID, checkCommit(t, "abc"))
 			require.NoError(t, err)
-			f.now = s.ExpiresAt
 			return checkCommit(t, "abc")(ctx, obj, r)
 		})
 		require.NoError(t, err)

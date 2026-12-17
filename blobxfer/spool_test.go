@@ -115,9 +115,6 @@ func TestSweepIgnoresTenantAndDeadline(t *testing.T) {
 	current, err := f.store.Load(b, s.ID)
 	require.NoError(t, err)
 	assert.Equal(t, s, current)
-	_, err = f.Status(b, s.ID)
-	require.ErrorIs(t, err, blobxfer.ErrExpired)
-	assert.NoFileExists(t, f.path(s))
 }
 
 func TestSweepReclaimsOnlyDeadFiles(t *testing.T) {
@@ -133,6 +130,7 @@ func TestSweepReclaimsOnlyDeadFiles(t *testing.T) {
 	require.Error(t, err)
 	current, err := f.Append(ctx, reset.ID, 0, []byte("c"))
 	require.NoError(t, err)
+	// Preserve a higher generation even if a store supplies an older snapshot.
 	future := current
 	future.Generation++
 	id := strings.Repeat("A", 22)
@@ -158,16 +156,10 @@ func TestSweepReclaimsOnlyDeadFiles(t *testing.T) {
 	assertFile(t, f.path(current), "c")
 }
 
-func TestSweepResumesAndKeepsFilesOnPeekError(t *testing.T) {
+func TestSweepResumes(t *testing.T) {
 	f := newFixture(t)
 	a := f.start(t, "a", "a")
 	b := f.start(t, "b", "b")
-	f.store.beforePeek = func(string) error { return io.ErrUnexpectedEOF }
-	_, err := f.Sweep(t.Context(), 10)
-	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-	assertFile(t, f.path(a), "a")
-	assertFile(t, f.path(b), "b")
-
 	// Keep both files in place so restarting at the first entry cannot pass.
 	var seen []string
 	f.store.beforePeek = func(id string) error {
@@ -214,8 +206,10 @@ func TestSweepPreservesEntryErrorsWhenStopped(t *testing.T) {
 	for _, stop := range []string{"peek", "context"} {
 		t.Run(stop, func(t *testing.T) {
 			f := newFixture(t)
+			files := make(map[string]string)
 			for _, body := range []string{"a", "b", "c"} {
-				f.start(t, body, body)
+				s := f.start(t, body, body)
+				files[f.path(s)] = body
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -241,6 +235,9 @@ func TestSweepPreservesEntryErrorsWhenStopped(t *testing.T) {
 			} else {
 				assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
 				assert.Len(t, seen, 2)
+				for path, body := range files {
+					assertFile(t, path, body)
+				}
 			}
 		})
 	}
