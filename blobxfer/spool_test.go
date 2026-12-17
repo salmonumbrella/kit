@@ -182,3 +182,30 @@ func TestSweepResumesAndKeepsFilesOnPeekError(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{a.ID, b.ID}, seen)
 }
+
+func TestSweepContinuesAfterEntryErrors(t *testing.T) {
+	f := newFixture(t)
+	invalid := f.start(t, "a", "a")
+	broken := f.start(t, "b", "b")
+	orphan := f.start(t, "c", "c")
+	f.store.lookup(invalid.ID).session.ExpiresAt = invalid.CreatedAt
+	delete(f.store.rows, broken.ID)
+	delete(f.store.rows, orphan.ID)
+	f.store.beforePeek = func(id string) error {
+		if id == broken.ID {
+			// Replace the regular entry after ReadDir so removal fails safely.
+			require.NoError(t, os.Remove(f.path(broken)))
+			require.NoError(t, os.Mkdir(f.path(broken), 0o700))
+		}
+		return nil
+	}
+	n, err := f.Sweep(t.Context(), 100)
+	require.ErrorIs(t, err, blobxfer.ErrInvalid)
+	joined, ok := err.(interface{ Unwrap() []error })
+	require.True(t, ok)
+	assert.Len(t, joined.Unwrap(), 2)
+	assert.Equal(t, 1, n)
+	assertFile(t, f.path(invalid), "a")
+	assert.DirExists(t, f.path(broken))
+	assert.NoFileExists(t, f.path(orphan))
+}

@@ -30,7 +30,9 @@
 // ErrExpired matches ErrNotFound.
 //
 // Give each store a dedicated spool directory, separate from committed data.
-// Expiry is lazy. Applications can call Abort to reap abandoned sessions.
+// Expiry is lazy. Applications should reap abandoned rows, for example by
+// calling Abort on expired sessions.
 // Sweep reclaims leftover files using global store visibility and leaves open
-// sessions alone, even past their deadline.
+// sessions alone, even past their deadline. Its removal count does not signal
+// that a scan has reached the end of the directory.
 package blobxfer

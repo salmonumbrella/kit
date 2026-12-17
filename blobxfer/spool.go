@@ -40,6 +40,9 @@ func OpenSpool(dir string) (*Spool, error) {
 	if err := safefileio.EnsurePrivateDir(dir); err != nil {
 		return nil, err
 	}
+	if err := atomicfile.SyncDir(filepath.Dir(dir)); err != nil {
+		return nil, err
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -204,7 +207,8 @@ func (p *Spool) next(limit int) ([]os.DirEntry, error) {
 }
 
 // Sweep inspects at most limit directory entries, resuming across calls.
-// It returns the number of files removed. It never expires or modifies rows.
+// It returns the number of files removed, which does not signal the end of a
+// scan. It never expires or modifies rows.
 func (t *Transfer) Sweep(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
 		return 0, ErrInvalid
@@ -217,6 +221,7 @@ func (t *Transfer) Sweep(ctx context.Context, limit int) (int, error) {
 		return 0, err
 	}
 	removed := 0
+	var entryErrors []error
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return removed, err
@@ -232,7 +237,8 @@ func (t *Transfer) Sweep(ctx context.Context, limit int) (int, error) {
 			return removed, err
 		default:
 			if err := s.validate(file.ID); err != nil {
-				return removed, err
+				entryErrors = append(entryErrors, err)
+				continue
 			}
 			if s.State == Open && file.Generation >= s.Generation {
 				continue
@@ -242,9 +248,10 @@ func (t *Transfer) Sweep(ctx context.Context, limit int) (int, error) {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return removed, err
+			entryErrors = append(entryErrors, err)
+			continue
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, errors.Join(entryErrors...)
 }

@@ -5,6 +5,8 @@ schemas and custody policy. The application supplies the store and commit.
 
 - Dedicate each private spool directory to one store. IDs are unique across
   namespaces and never reused. Keep committed data outside the spool.
+- The caller must ensure the spool's ancestors are durable; OpenSpool syncs
+  the spool's entry in its immediate parent.
 - Hold the store's per-ID exclusion across the offset check, tail truncation,
   write and file sync. Persist the offset only after the bytes and first
   directory entry are synced. On Windows, `atomicfile.SyncDir` is a no-op

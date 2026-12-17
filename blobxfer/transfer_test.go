@@ -101,6 +101,23 @@ func TestStartValidatesIdentityAndLimits(t *testing.T) {
 	assert.Empty(t, f.store.rows)
 }
 
+func TestStartReplacesLazilyExpiredSession(t *testing.T) {
+	f := newFixture(t)
+	old := f.start(t, "abc", "ab")
+	f.now = old.ExpiresAt
+	current, err := f.Start(t.Context(), old.Object)
+	require.NoError(t, err)
+	assert.NotEqual(t, old.ID, current.ID)
+	assert.Equal(t, blobxfer.Open, current.State)
+	assert.Equal(t, f.now, current.CreatedAt)
+	assert.Equal(t, f.now.Add(time.Hour), current.ExpiresAt)
+	assert.Zero(t, current.Offset)
+	stored, err := f.store.Load(t.Context(), old.ID)
+	require.NoError(t, err)
+	assert.Equal(t, blobxfer.Expired, stored.State)
+	assert.NoFileExists(t, f.path(old))
+}
+
 func TestAppendFencesOffsetsAndLengths(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t)

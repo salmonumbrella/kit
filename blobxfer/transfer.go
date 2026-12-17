@@ -44,23 +44,34 @@ func (t *Transfer) Start(ctx context.Context, obj Object) (Session, error) {
 	if err := ctx.Err(); err != nil {
 		return Session{}, err
 	}
+	for attempt := 0; attempt < 2; attempt++ {
+		s, created, err := t.create(ctx, obj)
+		if err != nil || created || t.opts.Now().Before(s.ExpiresAt) {
+			return s, err
+		}
+		s, err = t.Status(ctx, s.ID)
+		if !errors.Is(err, ErrExpired) || attempt == 1 {
+			return s, err
+		}
+	}
+	return Session{}, ErrExpired
+}
+
+func (t *Transfer) create(ctx context.Context, obj Object) (Session, bool, error) {
 	now := t.opts.Now().UTC()
 	s, created, err := t.opts.Store.Create(ctx, Session{
 		ID: newID(), Object: obj, State: Open, CreatedAt: now, ExpiresAt: now.Add(t.opts.TTL),
 	})
 	if err != nil {
-		return Session{}, err
+		return Session{}, false, err
 	}
 	if s.Object != obj || s.State != Open {
-		return Session{}, ErrConflict
+		return Session{}, false, ErrConflict
 	}
 	if err := s.validate(s.ID); err != nil {
-		return Session{}, err
+		return Session{}, false, err
 	}
-	if !created && !t.opts.Now().Before(s.ExpiresAt) {
-		return t.Status(ctx, s.ID)
-	}
-	return s, nil
+	return s, created, nil
 }
 
 // Status returns the durable session, expiring it if its deadline has passed.
