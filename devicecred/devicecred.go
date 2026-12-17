@@ -5,9 +5,10 @@
 // authenticated identity and permissions. Never take them from a request or
 // from a display name.
 //
-// Mint once, then Create or Rotate. Keep the same Minted for an ambiguous
-// rotation retry and deliver its secret only after success. Applications must
-// retain the minted value across retries; a digest cannot recover its secret.
+// Mint once, then Create or Rotate. An ambiguous rotation can be retried only
+// while the original Minted remains in memory. Deliver its secret only after
+// success. If the Minted is lost, revoke the replacement and enroll again;
+// a digest cannot recover its secret.
 // Clients can ReserveFile before enrollment and read the committed value
 // through secretref.Ref{File: reservation.Path()}.Resolve(). Use NoRedirect
 // for requests carrying credentials.

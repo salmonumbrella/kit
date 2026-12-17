@@ -22,6 +22,20 @@ func mint(t *testing.T, s *devicecred.Service) devicecred.Minted {
 	return m
 }
 
+func TestNewPrefixes(t *testing.T) {
+	_, store := setup(t)
+	for _, prefix := range []string{"\x00", "\r", "\n", "\x01", "a b", "é", "\x7f", "\xff"} {
+		for _, opts := range []devicecred.Options{{CredentialPrefix: prefix}, {TokenPrefix: prefix}} {
+			_, err := devicecred.New(store, opts)
+			require.ErrorIs(t, err, devicecred.ErrInvalid, "prefix %q", prefix)
+		}
+	}
+	for _, prefix := range []string{"", "!~", "dev_"} {
+		_, err := devicecred.New(store, devicecred.Options{CredentialPrefix: prefix, TokenPrefix: prefix})
+		require.NoError(t, err, "prefix %q", prefix)
+	}
+}
+
 func TestMintAndVerify(t *testing.T) {
 	s, store := setup(t)
 	scopes := []string{"write", "read", "write"}

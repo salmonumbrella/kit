@@ -5,9 +5,10 @@
 - Derive identity and scopes from verified records. A supplied ID adds a
   constraint. Request metadata and display names never confer authority.
 - Rotate only the named credential in one store transaction. Retry with the
-  same minted replacement. Never revive a revoked record or invalidate a
-  newer replacement on retry. Reject expired minted values before store writes.
-  If the replacement secret is lost, revoke it and enroll again. Devices
+  original minted replacement while it remains in memory. Never revive a revoked
+  record or invalidate a newer replacement on retry. Reject expired minted
+  values before store writes.
+  If the minted replacement is lost, revoke it and enroll again. Devices
   sharing a subject remain independent.
 - Return lookup failures other than ErrNotFound wrapped, not as unauthorized.
 - Check the parent on every token use. Return only the token's scopes and

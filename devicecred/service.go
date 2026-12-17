@@ -19,7 +19,8 @@ import (
 
 const maxSecretBytes = 512
 
-// Options configures issuance and verification. Prefixes may be empty.
+// Options configures issuance and verification. Prefixes may be empty; a
+// nonempty prefix must contain only visible ASCII characters.
 // Verification accepts secrets with the configured prefix and at most 512
 // bytes; use a separate service or an empty prefix for other legacy prefixes.
 // A zero MaxTokenTTL disables exchange and token verification.
@@ -44,7 +45,7 @@ func New(store Store, opts Options) (*Service, error) {
 	}
 	for _, prefix := range []string{opts.CredentialPrefix, opts.TokenPrefix} {
 		if len(prefix)+base64.RawURLEncoding.EncodedLen(32) > maxSecretBytes ||
-			strings.ContainsAny(prefix, "\x00\r\n") {
+			strings.IndexFunc(prefix, func(r rune) bool { return r <= ' ' || r >= 0x7f }) != -1 {
 			return nil, fmt.Errorf("%w: invalid secret prefix", ErrInvalid)
 		}
 	}
@@ -129,10 +130,9 @@ func (s *Service) Create(ctx context.Context, m Minted) error {
 }
 
 // Rotate replaces one credential atomically. Retry with the original
-// predecessor ID and the same Minted, even if the first result was lost.
-// The application must retain the minted secret across any retry boundary;
-// the store cannot recover it from the digest. If the replacement is lost,
-// revoke it and enroll again.
+// predecessor ID and the original Minted while it remains in memory, even if
+// the first result was lost. If the Minted is lost, including after a restart,
+// revoke the replacement and enroll again; the store cannot recover its secret.
 func (s *Service) Rotate(ctx context.Context, replaces string, m Minted) (Record, error) {
 	if replaces == "" || !m.valid(s.opts.CredentialPrefix) || !m.record.active(s.opts.Now()) {
 		return Record{}, ErrInvalid
