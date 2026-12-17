@@ -160,9 +160,6 @@ func (p *Spool) verifyAndCommit(ctx context.Context, s Session, commit CommitFun
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	return nil, commit(ctx, s.Object, struct{ io.Reader }{reader})
 }
 

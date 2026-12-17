@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"time"
 )
 
@@ -107,9 +106,6 @@ func (t *Transfer) update(ctx context.Context, id string, checkDeadline bool, fn
 	if !validID(id) {
 		return Session{}, ErrInvalid
 	}
-	if err := ctx.Err(); err != nil {
-		return Session{}, err
-	}
 	s, err := t.opts.Store.Update(ctx, id, func(s *Session) error {
 		if err := s.validate(id); err != nil {
 			return err
@@ -190,9 +186,6 @@ func (t *Transfer) Finalize(ctx context.Context, id string, commit CommitFunc) (
 		if mismatch == nil {
 			current.State = Complete
 			return nil
-		}
-		if current.Generation == math.MaxUint64 {
-			return ErrConflict
 		}
 		current.Offset = 0
 		current.Generation++
