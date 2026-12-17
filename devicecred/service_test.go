@@ -334,7 +334,7 @@ func TestLookupErrors(t *testing.T) {
 					_, err = s.VerifyToken(t.Context(), token.Secret.Value, "read")
 				}
 				require.ErrorIs(t, err, tc.want)
-				if tc.want == sentinel {
+				if errors.Is(tc.want, sentinel) {
 					assert.NotErrorIs(t, err, devicecred.ErrUnauthorized)
 				}
 			})

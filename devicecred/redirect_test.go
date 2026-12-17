@@ -56,6 +56,6 @@ func TestNoRedirect(t *testing.T) {
 
 func TestNoRedirectNilClient(t *testing.T) {
 	client := devicecred.NoRedirect(nil)
-	require.NotSame(t, http.DefaultClient, client)
+	require.Equal(t, 30*time.Second, client.Timeout)
 	require.ErrorIs(t, client.CheckRedirect(nil, nil), http.ErrUseLastResponse)
 }
