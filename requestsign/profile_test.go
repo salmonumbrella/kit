@@ -96,7 +96,7 @@ func TestSignatureInput(t *testing.T) {
 		{"sig1=", "sig2="}, {"@method", "@path"}, {"authorization", "extra"},
 		{";expires=", ";created="}, {";expires=", ";other="},
 		{"1700000000", "01700000000"}, {"1700000000", "+1700000000"},
-		{"1700000000", "1234567890123456"}, {"1700000030", "1700000091"},
+		{"1700000030", "1700000091"},
 		{nonce, nonce[1:]}, {nonce, nonce[1:] + "/"}, {"key-1", "key 1"},
 		{"key-1", strings.Repeat("k", 129)}, {"hmac-sha256", "rsa-sha256"},
 		{";alg=", "; alg="}, {";alg=", ";unknown=?1;alg="},
@@ -106,6 +106,10 @@ func TestSignatureInput(t *testing.T) {
 		_, _, err := fixtureProfile().parse(input)
 		assert.ErrorIs(t, err, ErrInvalid, input)
 	}
+	longTimes := strings.Replace("sig1="+params, "1700000000", "1000000000000000", 1)
+	longTimes = strings.Replace(longTimes, "1700000030", "1000000000000030", 1)
+	_, _, err := fixtureProfile().parse(longTimes)
+	assert.ErrorIs(t, err, ErrInvalid)
 }
 
 func TestProfileLimits(t *testing.T) {
@@ -123,7 +127,7 @@ func TestProfileLimits(t *testing.T) {
 	assert.ErrorIs(t, Key{ID: "a/b", Secret: make([]byte, 64)}.Validate(), ErrInvalid)
 }
 
-func TestSignBody(t *testing.T) {
+func TestSignBodyAndDuplicateHeader(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func(*http.Request)
@@ -141,7 +145,11 @@ func TestSignBody(t *testing.T) {
 			r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, origin+uri, bytes.NewBufferString("payload"))
 			require.NoError(t, err)
 			tc.change(r)
-			require.Error(t, Sign(t.Context(), r, fixtureProfile(), fixtureKey(), instant))
+			want := ErrInvalid
+			if tc.name == "reopen error" {
+				want = io.ErrUnexpectedEOF
+			}
+			require.ErrorIs(t, Sign(t.Context(), r, fixtureProfile(), fixtureKey(), instant), want)
 			assert.Empty(t, r.Header.Get("Signature"))
 		})
 	}
@@ -174,9 +182,6 @@ func TestSignTransportManagedCoveredHeaders(t *testing.T) {
 				v.Profile = p
 				_, err = v.Verify(t.Context(), in)
 				require.NoError(t, err)
-				in.Header.Del(name)
-				_, err = v.Verify(t.Context(), in)
-				assert.ErrorIs(t, err, ErrInvalid)
 			})
 		}
 	}

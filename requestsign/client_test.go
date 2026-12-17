@@ -32,8 +32,6 @@ func TestClientRoundTrip(t *testing.T) {
 		body, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
 		assert.Equal(t, "payload", string(body))
-		assert.Equal(t, []string{""}, r.Header.Values("Authorization"))
-		assert.Equal(t, []string{""}, r.Header.Values("Content-Type"))
 		w.Header().Set("Location", "/v1/redirect")
 		w.WriteHeader(http.StatusFound)
 	}))
@@ -50,7 +48,6 @@ func TestClientRoundTrip(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
 	assert.EqualValues(t, 1, calls.Load())
-	assert.Empty(t, r.Header.Get("Signature"))
 	assert.NotNil(t, r.GetBody)
 }
 

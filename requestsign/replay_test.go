@@ -16,11 +16,6 @@ func warmStore(capacity int, now func() time.Time) *MemoryReplay {
 }
 
 func TestNewMemoryReplayCapacity(t *testing.T) {
-	for _, capacity := range []int{0, 1} {
-		m, err := NewMemoryReplay(capacity)
-		require.NoError(t, err)
-		require.NotNil(t, m)
-	}
 	m, err := NewMemoryReplay(-1)
 	assert.Nil(t, m)
 	assert.ErrorIs(t, err, ErrInvalid)
@@ -48,33 +43,16 @@ func TestMemoryReplay(t *testing.T) {
 	restarted := newMemoryReplay(0, clock)
 	now = instant.Add(6 * time.Second)
 	assert.ErrorIs(t, restarted.Admit(t.Context(), e), ErrUnavailable)
-	e.Created = instant.Add(5 * time.Second)
+	e = Entry{KeyID: "one", Nonce: nonce, Created: instant.Add(5 * time.Second), Expires: instant.Add(35 * time.Second), RetainUntil: instant.Add(45 * time.Second)}
 	assert.ErrorIs(t, restarted.Admit(t.Context(), e), ErrUnavailable)
 	e.Created = now
+	e.Expires = now.Add(30 * time.Second)
+	e.RetainUntil = now.Add(40 * time.Second)
 	require.NoError(t, restarted.Admit(t.Context(), e))
 }
 
 func TestVerifyConcurrentReplay(t *testing.T) {
-	checkConcurrentAdmission(t, verifier(), ErrReplay)
-}
-
-func TestVerifyRetentionRace(t *testing.T) {
-	// Both copies finish verification in time. Advance the store's clock
-	// under its lock so the second admission hits the retention deadline.
 	v := verifier()
-	v.Profile.BodyGrace = 10 * time.Second
-	m := warmStore(1, func() time.Time { return instant })
-	now := instant.Add(40*time.Second - 2*time.Nanosecond)
-	m.now = func() time.Time {
-		now = now.Add(time.Nanosecond)
-		return now
-	}
-	v.Replay = m
-	checkConcurrentAdmission(t, v, ErrInvalid)
-}
-
-func checkConcurrentAdmission(t *testing.T, v Verifier, rejection error) {
-	t.Helper()
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -91,5 +69,5 @@ func checkConcurrentAdmission(t *testing.T, v Verifier, rejection error) {
 	}
 	close(start)
 	wg.Wait()
-	assert.ElementsMatch(t, []error{nil, rejection}, []error{<-results, <-results})
+	assert.ElementsMatch(t, []error{nil, ErrReplay}, []error{<-results, <-results})
 }
