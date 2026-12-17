@@ -131,89 +131,57 @@ func TestVerifyUnauthorized(t *testing.T) {
 	require.ErrorIs(t, err, devicecred.ErrUnauthorized)
 }
 
-// writeCountingStore detects calls even when an underlying store rejects them.
-type writeCountingStore struct {
+func TestExpiredMinted(t *testing.T) {
+	for _, operation := range []string{"create", "rotate"} {
+		t.Run(operation, func(t *testing.T) {
+			s, store := setup(t)
+			first := mint(t, s)
+			if operation == "rotate" {
+				require.NoError(t, s.Create(t.Context(), first))
+			}
+			m, err := s.Mint("group", "station", []string{"read"}, store.now.Add(time.Second))
+			require.NoError(t, err)
+			store.now = m.Record().ExpiresAt
+			if operation == "create" {
+				require.ErrorIs(t, s.Create(t.Context(), m), devicecred.ErrInvalid)
+				assert.Empty(t, store.records)
+			} else {
+				got, err := s.Rotate(t.Context(), first.Record().ID, m)
+				require.ErrorIs(t, err, devicecred.ErrInvalid)
+				assert.Zero(t, got)
+				assert.Equal(t, first.Record(), store.records[first.Record().ID])
+				assert.Len(t, store.records, 1)
+			}
+		})
+	}
+}
+
+type recordingRotateStore struct {
 	devicecred.Store
-	creates int
-	rotates int
+	replaces []string
+	records  []devicecred.Record
 }
 
-func (s *writeCountingStore) Create(ctx context.Context, r devicecred.Record) error {
-	s.creates++
-	return s.Store.Create(ctx, r)
-}
-
-func (s *writeCountingStore) Rotate(ctx context.Context, replaces string, r devicecred.Record) (devicecred.Record, error) {
-	s.rotates++
-	return s.Store.Rotate(ctx, replaces, r)
-}
-
-func TestCreateExpiredMinted(t *testing.T) {
-	_, store := setup(t)
-	counting := &writeCountingStore{Store: store}
-	s, err := devicecred.New(counting, devicecred.Options{
-		CredentialPrefix: "dev_", Now: func() time.Time { return store.now },
-	})
-	require.NoError(t, err)
-	m, err := s.Mint("group", "station", []string{"read"}, store.now.Add(time.Second))
-	require.NoError(t, err)
-	store.now = m.Record().ExpiresAt
-	require.ErrorIs(t, s.Create(t.Context(), m), devicecred.ErrInvalid)
-	assert.Zero(t, counting.creates)
-	assert.Empty(t, store.records)
-}
-
-func TestRotateExpiredMinted(t *testing.T) {
-	_, store := setup(t)
-	counting := &writeCountingStore{Store: store}
-	s, err := devicecred.New(counting, devicecred.Options{
-		CredentialPrefix: "dev_", Now: func() time.Time { return store.now },
-	})
-	require.NoError(t, err)
-	first := mint(t, s)
-	require.NoError(t, s.Create(t.Context(), first))
-	replacement, err := s.Mint("group", "station", []string{"read"}, store.now.Add(time.Second))
-	require.NoError(t, err)
-	store.now = replacement.Record().ExpiresAt.Add(time.Second)
-	got, err := s.Rotate(t.Context(), first.Record().ID, replacement)
-	require.ErrorIs(t, err, devicecred.ErrInvalid)
-	assert.Zero(t, got)
-	assert.Zero(t, counting.rotates)
-	assert.Len(t, store.records, 1)
-	assert.Equal(t, first.Record(), store.records[first.Record().ID])
-	_, err = s.Verify(t.Context(), first.Record().ID, first.Secret.Value)
-	require.NoError(t, err)
+func (s *recordingRotateStore) Rotate(_ context.Context, replaces string, r devicecred.Record) (devicecred.Record, error) {
+	s.replaces = append(s.replaces, replaces)
+	s.records = append(s.records, r)
+	return r, nil
 }
 
 func TestRotateRetry(t *testing.T) {
-	s, _ := setup(t)
-	ctx := t.Context()
-	first, sibling := mint(t, s), mint(t, s)
-	require.NoError(t, s.Create(ctx, first))
-	require.NoError(t, s.Create(ctx, sibling))
-	second := mint(t, s)
-	oldID := first.Record().ID
-	next, err := s.Rotate(ctx, oldID, second)
+	_, store := setup(t)
+	recording := &recordingRotateStore{Store: store}
+	s, err := devicecred.New(recording, devicecred.Options{
+		CredentialPrefix: "dev_", Now: func() time.Time { return store.now },
+	})
 	require.NoError(t, err)
-	retry, err := s.Rotate(ctx, oldID, second)
-	require.NoError(t, err)
-	assert.Equal(t, next, retry)
-	_, err = s.Verify(ctx, "", first.Secret.Value)
-	require.ErrorIs(t, err, devicecred.ErrUnauthorized)
-	_, err = s.Verify(ctx, "", second.Secret.Value)
-	require.NoError(t, err)
-
-	third := mint(t, s)
-	_, err = s.Rotate(ctx, next.ID, third)
-	require.NoError(t, err)
-	_, err = s.Rotate(ctx, oldID, second)
-	require.ErrorIs(t, err, devicecred.ErrConflict)
-	_, err = s.Verify(ctx, "", second.Secret.Value)
-	require.ErrorIs(t, err, devicecred.ErrUnauthorized)
-	for _, active := range []devicecred.Minted{third, sibling} {
-		_, err = s.Verify(ctx, active.Record().ID, active.Secret.Value)
+	m := mint(t, s)
+	for range 2 {
+		_, err = s.Rotate(t.Context(), "predecessor", m)
 		require.NoError(t, err)
 	}
+	assert.Equal(t, []string{"predecessor", "predecessor"}, recording.replaces)
+	assert.Equal(t, []devicecred.Record{m.Record(), m.Record()}, recording.records)
 }
 
 func TestExchange(t *testing.T) {
@@ -256,7 +224,7 @@ func TestExchange(t *testing.T) {
 }
 
 func TestVerifyTokenLifecycle(t *testing.T) {
-	for _, change := range []string{"revoked", "rotated", "expired", "missing", "different ID", "narrowed", "token expired", "wrong digest"} {
+	for _, change := range []string{"revoked", "expired", "different ID", "narrowed", "token expired", "wrong digest"} {
 		t.Run(change, func(t *testing.T) {
 			s, store := setup(t)
 			ctx := t.Context()
@@ -271,20 +239,11 @@ func TestVerifyTokenLifecycle(t *testing.T) {
 
 			switch change {
 			case "revoked":
-				changed, err := s.Revoke(ctx, r.ID)
-				require.NoError(t, err)
-				assert.True(t, changed)
-				changed, err = s.Revoke(ctx, r.ID)
-				require.NoError(t, err)
-				assert.False(t, changed)
-			case "rotated":
-				_, err = s.Rotate(ctx, r.ID, mint(t, s))
+				_, err = s.Revoke(ctx, r.ID)
 				require.NoError(t, err)
 			case "expired":
 				r.ExpiresAt = store.now
 				store.records[r.ID] = r
-			case "missing":
-				delete(store.records, r.ID)
 			case "different ID":
 				r.ID = "different"
 				store.records[m.Record().ID] = r

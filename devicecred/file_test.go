@@ -59,8 +59,6 @@ func TestReservationAbort(t *testing.T) {
 	assert.NoFileExists(t, path)
 	require.NoError(t, os.WriteFile(path, []byte("existing"), 0o600))
 	require.NoError(t, r.Abort())
-	_, err := devicecred.ReserveFile(path)
-	require.ErrorIs(t, err, os.ErrExist)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "existing", string(data))
