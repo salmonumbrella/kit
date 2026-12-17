@@ -19,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kit/agentsession/agentsessiontest"
 	"go.kenn.io/kit/atomicfile"
 	"gopkg.in/yaml.v3"
 )
@@ -911,11 +912,23 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 		{
 			name:  "claude payload stays canonical",
 			agent: AgentClaude,
-			input: `{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","future":9007199254740993}`,
+			input: `{"session_id":"` + agentsessiontest.ClaudeID + `","hook_event_name":"PreToolUse","tool_name":"Bash","future":9007199254740993}`,
 			want: map[string]any{
-				"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+				"session_id": agentsessiontest.ClaudeID, "hook_event_name": "PreToolUse", "tool_name": "Bash",
 				"future": json.Number("9007199254740993"),
 			},
+		},
+		{
+			name:  "codex session start",
+			agent: AgentCodex,
+			input: `{"session_id":"` + agentsessiontest.CodexID + `","hook_event_name":"SessionStart","source":"startup"}`,
+			want:  map[string]any{"session_id": agentsessiontest.CodexID, "hook_event_name": "SessionStart", "source": "startup"},
+		},
+		{
+			name:  "omp session start",
+			agent: AgentOmp,
+			input: `{"session_id":"` + agentsessiontest.OmpID + `","hook_event_name":"SessionStart","source":"startup"}`,
+			want:  map[string]any{"session_id": agentsessiontest.OmpID, "hook_event_name": "SessionStart", "source": "startup"},
 		},
 		{
 			name:  "cursor aliases",
@@ -951,8 +964,8 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 		{
 			name:  "pi session start reason",
 			agent: AgentPi,
-			input: `{"session_id":"p1","hook_event_name":"session_start","reason":"startup"}`,
-			want:  map[string]any{"session_id": "p1", "hook_event_name": "SessionStart", "source": "startup"},
+			input: `{"session_id":"` + agentsessiontest.PiID + `","hook_event_name":"session_start","reason":"startup"}`,
+			want:  map[string]any{"session_id": agentsessiontest.PiID, "hook_event_name": "SessionStart", "source": "startup"},
 		},
 		{
 			name:  "pi new session clears",
