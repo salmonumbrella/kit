@@ -34,6 +34,7 @@
 // key's stored record. A signature alone grants no access. Share one [Replay]
 // store across all verifiers accepting a key. [MemoryReplay] covers one
 // process with a restart cutoff and rejects clock rollback while running.
+// A [Verifier] and its [MemoryReplay] should read the same clock.
 // Multiple replicas or clock rollback across restarts require a shared durable
 // implementation that persists replay state and its clock high-water mark.
 //
