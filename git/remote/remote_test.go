@@ -113,12 +113,25 @@ func TestRepositoryKey(t *testing.T) {
 		{"ssh://forge/Acme/Tools/Widget.git", "forge/Acme/Tools/Widget"},
 		{"https://forge:8443/Acme/Tools/Widget.git", "forge:8443/Acme/Tools/Widget"},
 		{"ssh://git@forge:443/acme/widget.git", "forge:443/acme/widget"},
-		{"ssh://[2001:DB8::1]:2222/a/b", "[2001:db8::1]:2222/a/b"},
-		{"git@[2001:DB8::1]:a/b", "2001:db8::1/a/b"},
+		{"https://user%40host@forge/a/b", "forge/a/b"},
+		{"https://forge/a/b.GIT", "forge/a/b.GIT"},
+		{"https://forge/a/b.git.git", "forge/a/b.git"},
 	} {
 		key, ok := RepositoryKey(tt.remote)
 		assert.True(t, ok, tt.remote)
 		assert.Equal(t, tt.want, key, tt.remote)
+	}
+}
+
+func TestRepositoryKeyEquivalentRemotes(t *testing.T) {
+	for _, remote := range []string{
+		"ssh://git@EXAMPLE.com:22/Acme/Widget.git",
+		"git@EXAMPLE.com:Acme/Widget",
+		"https://me%40corp.com:tok%2Fabc@EXAMPLE.com:443/Acme/Widget.git",
+	} {
+		key, ok := RepositoryKey(remote)
+		assert.True(t, ok, remote)
+		assert.Equal(t, "example.com/Acme/Widget", key, remote)
 	}
 }
 
@@ -132,10 +145,14 @@ func TestRepositoryKeyRejectsUnclearRemotes(t *testing.T) {
 		"git@:a/b", "git@-forge:a/b", "git@a@forge:a/b", "git@forge:22:a/b",
 		"https:///a/b", "https://:443/a/b", "https://-forge/a/b", "https://a..b/c/d",
 		"https://@forge/a/b", "ssh://-user@forge/a/b", "https://user@one@two/a/b",
-		"https://bad%2Fhost/a/b", "https://user%40host@forge/a/b", "ssh://[bad/a/b",
+		"https://user name@forge/a/b",
+		"https://bad%2Fhost/a/b", "ssh://[bad/a/b", "ssh://[forge]/a/b",
+		"ssh://[2001:db8::1]/a/b", "git@[2001:db8::1]:a/b",
 		"ssh://forge:22:33/a/b", "https://forge:/a/b", "https://forge:bad/a/b",
 		"ssh://forge:0/a/b", "https://forge:65536/a/b", "https://forge/a/b?token=secret",
-		"ssh://forge/a/b#", "https://forge/a/%zz", "https://forge/a%2Fb/c",
+		"ssh://forge/a/b#", "https://forge/a/%zz", "https://forge/a%2Fb/c", "https://forge/a/%41",
+		"https://forge/a/%C3%A9", "git@forge:a/é", "https://forge/a/b\u0301",
+		"https://forge/a/b.GIT ", "https://forge./a/b", "https://git_srv/a/b",
 		"https://forge/a/%2e%2e/b", "https://forge/a/b\n", "git@forge:a/b c",
 		"git@forge:repo.git", "ssh://forge/a/.git", "https://forge/a/..git",
 		"ssh://forge//a/b", "git@forge:a//b", "git@forge:a/./b", "https://forge/a/../b",

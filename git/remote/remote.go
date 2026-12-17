@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Identity identifies a repository on a forge host.
@@ -235,32 +236,38 @@ func CloneURLIdentity(remoteURL string) string {
 
 var (
 	hostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
-	forgePath = regexp.MustCompile(`^[\pL\pN._~+/-]+$`)
+	forgePath = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+$`)
 )
 
 // RepositoryKey returns a credential-free "host/group/repo" key for HTTPS
 // and absolute ssh:// URLs, or the forge shorthand git@host:group/repo.
-// It preserves nondefault ports, nested groups and path case. Local paths,
-// ambiguous or escaped spellings and unsupported transports return "", false.
+// Hosts use ASCII DNS labels without underscores, trailing dots, or brackets.
+// Paths use ASCII letters, digits, and ._~+- with slash-separated components.
+// It preserves nondefault ports, nested groups and path case, and removes one
+// lowercase .git suffix. Whitespace, escaped hosts or paths, local paths and
+// ambiguous spellings or unsupported transports return "", false.
 func RepositoryKey(remoteURL string) (string, bool) {
-	if strings.ContainsAny(remoteURL, "%?#") {
+	if strings.ContainsAny(remoteURL, "?#") || strings.IndexFunc(remoteURL, unicode.IsSpace) >= 0 {
 		return "", false
 	}
 	// Only the conventional git user makes a relative SCP path a forge path.
-	// Split at the last colon to allow a bracketed IPv6 host.
 	scp, shorthand := strings.CutPrefix(remoteURL, "git@")
 	if shorthand {
-		i := strings.LastIndexByte(scp, ':')
-		if i < 0 || strings.ContainsAny(scp[:i], "/@") {
+		host, path, ok := strings.Cut(scp, ":")
+		if !ok || strings.ContainsAny(host, "/@[]") || strings.Contains(path, ":") {
 			return "", false
 		}
-		remoteURL = "ssh://" + scp[:i] + "/" + scp[i+1:]
+		remoteURL = "ssh://" + host + "/" + path
 	}
 	u, err := url.Parse(remoteURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") || !validKeyHost(u) {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") || !validKeyHost(u) || strings.Contains(u.EscapedPath(), "%") {
 		return "", false
 	}
-	if shorthand && u.Port() != "" {
+	authority, _, _ := strings.Cut(strings.SplitN(remoteURL, "://", 2)[1], "/")
+	if i := strings.LastIndexByte(authority, '@'); i >= 0 {
+		authority = authority[i+1:]
+	}
+	if strings.Contains(authority, "%") {
 		return "", false
 	}
 	if u.User != nil && (u.User.Username() == "" || strings.HasPrefix(u.User.Username(), "-") || strings.Count(remoteURL, "@") > 1) {
@@ -280,13 +287,12 @@ func validKeyHost(u *url.URL) bool {
 		return false
 	}
 	if port := u.Port(); port != "" {
-		n, err := strconv.ParseUint(port, 10, 16)
-		if err != nil || n == 0 || port[0] == '0' {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil || port[0] == '0' {
 			return false
 		}
 	}
-	if strings.HasPrefix(u.Host, "[") {
-		return net.ParseIP(u.Hostname()) != nil
+	if strings.ContainsAny(u.Host, "[]") {
+		return false
 	}
 	for label := range strings.SplitSeq(u.Hostname(), ".") {
 		if !hostLabel.MatchString(label) {
