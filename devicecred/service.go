@@ -117,7 +117,7 @@ func digestOf(secret, prefix string) ([sha256.Size]byte, bool) {
 
 func (m Minted) valid(prefix string) bool {
 	sum, ok := digestOf(m.Secret.Value, prefix)
-	return ok && m.record.ID != "" && subtle.ConstantTimeCompare(sum[:], m.record.Digest[:]) == 1
+	return ok && subtle.ConstantTimeCompare(sum[:], m.record.Digest[:]) == 1
 }
 
 // Create persists a newly minted credential without its secret.
@@ -233,8 +233,7 @@ func (s *Service) VerifyToken(ctx context.Context, token, required string) (Gran
 	if err != nil {
 		return Grant{}, fmt.Errorf("devicecred: lookup token: %w", err)
 	}
-	if subtle.ConstantTimeCompare(sum[:], t.Digest[:]) != 1 ||
-		t.CredentialID == "" || !slices.Contains(t.Scopes, required) {
+	if subtle.ConstantTimeCompare(sum[:], t.Digest[:]) != 1 || !slices.Contains(t.Scopes, required) {
 		return Grant{}, ErrUnauthorized
 	}
 	parent, err := s.store.Lookup(ctx, t.CredentialID)
