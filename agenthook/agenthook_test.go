@@ -1013,7 +1013,17 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 	}
 }
 
-func TestNormalizePreservesSessionIDs(t *testing.T) {
+type sessionIdentityHandler struct {
+	NoopHandler
+	input *SessionStartInput
+}
+
+func (h *sessionIdentityHandler) SessionStart(_ context.Context, input SessionStartInput) (SessionStartOutput, error) {
+	h.input = &input
+	return SessionStartOutput{}, nil
+}
+
+func TestProfilesPreserveSessionIDs(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		agent Agent
@@ -1027,14 +1037,14 @@ func TestNormalizePreservesSessionIDs(t *testing.T) {
 	} {
 		t.Run(string(tt.agent), func(t *testing.T) {
 			t.Parallel()
-			payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":%q}`, tt.id, tt.event)
-			data, err := normalize(tt.agent, strings.NewReader(payload))
+			payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":%q,"source":"startup"}`, tt.id, tt.event)
+			handler := &sessionIdentityHandler{}
+			err := Handle(t.Context(), tt.agent, strings.NewReader(payload), io.Discard, handler)
 			require.NoError(t, err)
-			var input CommonInput
-			require.NoError(t, json.Unmarshal(data, &input))
-			assert.Equal(t, EventSessionStart, input.HookEventName)
-			assert.Equal(t, tt.id, input.SessionID)
-			ref := agentsession.SessionRef{Agent: string(tt.agent), ID: input.SessionID}
+			require.NotNil(t, handler.input)
+			assert.Equal(t, EventSessionStart, handler.input.HookEventName)
+			assert.Equal(t, tt.id, handler.input.SessionID)
+			ref := agentsession.SessionRef{Agent: string(tt.agent), ID: handler.input.SessionID}
 			require.NoError(t, ref.Validate())
 		})
 	}

@@ -23,7 +23,7 @@ func TestParse(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.Want, got)
-			assert.Equal(t, tt.Text, got.String())
+			assert.Equal(t, tt.Want.String(), got.String())
 		})
 	}
 }
@@ -34,6 +34,8 @@ func TestParseRejectsMalformedReferences(t *testing.T) {
 		"", "~id", ":id", "dev~", "dev~:id", "pi:", "dev~other~pi:id",
 		"pi:id~other", "Claude:id", "a_b:id", "-a:id", "pi:/path", "pi:id\n",
 		"claude:abc", "codex:urn:uuid:" + agentsessiontest.CodexID,
+		"codex:" + strings.ReplaceAll(agentsessiontest.CodexID, "-", ""),
+		"codex:" + strings.Replace(agentsessiontest.CodexID, "-", "x", 1),
 	} {
 		_, err := agentsession.Parse(text)
 		require.Error(t, err, "Parse(%q)", text)
@@ -71,6 +73,9 @@ func TestCanonicalize(t *testing.T) {
 		text, agent, want string
 	}{
 		{id, "claude", "claude:" + id},
+		{strings.ToUpper(id), "claude", "claude:" + id},
+		{"codex:" + strings.ToUpper(id), "codex", "codex:" + id},
+		{"PiID", "pi", "pi:PiID"},
 		{"dev~" + id, "codex", "dev~codex:" + id},
 		{"dev~pi:p1", "pi", "dev~pi:p1"},
 		{"codebuff:proj:sess", "", "codebuff:proj:sess"},

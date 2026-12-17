@@ -1,6 +1,7 @@
 package agentsession_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,7 +46,7 @@ func TestDetectorReplacesDefaults(t *testing.T) {
 	d.Sources = []agentsession.Source{{Agent: "codex", Variable: "CODEX_THREAD_ID"}}
 	got, err = d.Detect(getenv)
 	require.NoError(t, err)
-	assert.Equal(t, agentsession.SessionRef{Agent: "codex", ID: agentsessiontest.CodexID}, got)
+	assert.Equal(t, agentsession.SessionRef{Agent: "codex", ID: strings.ToLower(agentsessiontest.CodexID)}, got)
 }
 
 func TestDetectorExtendsDefaults(t *testing.T) {
@@ -82,4 +83,14 @@ func TestDefaultSourcesReturnsCopy(t *testing.T) {
 	require.NotEmpty(t, sources)
 	sources[0].Variable = "CHANGED"
 	assert.NotEqual(t, sources, agentsession.DefaultSources())
+}
+
+func TestDetectorRejectsMissingVariable(t *testing.T) {
+	t.Parallel()
+	d := agentsession.Detector{Sources: []agentsession.Source{{Agent: "codex"}}}
+	called := false
+	got, err := d.Detect(func(string) string { called = true; return "" })
+	require.ErrorContains(t, err, "codex")
+	assert.False(t, called)
+	assert.Zero(t, got)
 }

@@ -11,7 +11,9 @@ type Source struct {
 	MarkerAgent string
 }
 
-// DefaultSources returns a fresh list of standard harness variables.
+// DefaultSources returns a fresh list containing CLAUDE_CODE_SESSION_ID,
+// CODEX_THREAD_ID, CODEX_SESSION_ID and PI_SESSION_ID. OMPCODE=1 changes
+// the PI_SESSION_ID agent from pi to omp.
 func DefaultSources() []Source {
 	return []Source{
 		{Agent: "claude", Variable: "CLAUDE_CODE_SESSION_ID"},
@@ -30,6 +32,7 @@ type Detector struct {
 // Detect reads nonempty session IDs with getenv (typically os.Getenv).
 // It returns the zero reference and nil if none are set, or a ConflictError
 // if two sources name different sessions, including a distinct thread and root.
+// An empty source variable or a malformed set value returns an error.
 func (d Detector) Detect(getenv func(string) string) (SessionRef, error) {
 	sources := d.Sources
 	if sources == nil {
@@ -38,6 +41,9 @@ func (d Detector) Detect(getenv func(string) string) (SessionRef, error) {
 	var found SessionRef
 	var variable string
 	for _, source := range sources {
+		if source.Variable == "" {
+			return SessionRef{}, fmt.Errorf("%s: missing session variable", source.Agent)
+		}
 		id := getenv(source.Variable)
 		if id == "" {
 			continue
@@ -49,8 +55,8 @@ func (d Detector) Detect(getenv func(string) string) (SessionRef, error) {
 		if agent == "" {
 			return SessionRef{}, fmt.Errorf("%s: missing session agent", source.Variable)
 		}
-		ref := SessionRef{Agent: agent, ID: id}
-		if err := ref.Validate(); err != nil {
+		ref, err := (SessionRef{Agent: agent, ID: id}).normalize()
+		if err != nil {
 			return SessionRef{}, fmt.Errorf("%s: %w", source.Variable, err)
 		}
 		if found.ID == "" {

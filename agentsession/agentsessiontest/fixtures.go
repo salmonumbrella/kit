@@ -2,7 +2,11 @@
 // environments for testing tools that consume agentsession references.
 package agentsessiontest
 
-import "go.kenn.io/kit/agentsession"
+import (
+	"strings"
+
+	"go.kenn.io/kit/agentsession"
+)
 
 // Native session IDs used in both fixture tables.
 const (
@@ -23,12 +27,12 @@ type Ref struct {
 func Refs() []Ref {
 	return []Ref{
 		{Text: "claude:" + ClaudeID, Want: agentsession.SessionRef{Agent: "claude", ID: ClaudeID}},
-		{Text: "codex:" + CodexID, Want: agentsession.SessionRef{Agent: "codex", ID: CodexID}},
+		{Text: "codex:" + CodexID, Want: agentsession.SessionRef{Agent: "codex", ID: strings.ToLower(CodexID)}},
 		{Text: "pi:" + PiID, Want: agentsession.SessionRef{Agent: "pi", ID: PiID}},
 		{Text: "omp:" + OmpID, Want: agentsession.SessionRef{Agent: "omp", ID: OmpID}},
 		{Text: ClaudeID, Want: agentsession.SessionRef{ID: ClaudeID}},
 		{Text: "dev~" + ClaudeID, Want: agentsession.SessionRef{Host: "dev", ID: ClaudeID}},
-		{Text: "dev~codex:" + CodexID, Want: agentsession.SessionRef{Host: "dev", Agent: "codex", ID: CodexID}},
+		{Text: "dev~codex:" + CodexID, Want: agentsession.SessionRef{Host: "dev", Agent: "codex", ID: strings.ToLower(CodexID)}},
 		{Text: "codebuff:proj:sess", Want: agentsession.SessionRef{Agent: "codebuff", ID: "proj:sess"}},
 		{Text: "dev~kimi:workdir:agent:sess", Want: agentsession.SessionRef{Host: "dev", Agent: "kimi", ID: "workdir:agent:sess"}},
 		{Text: "codex:abc", WantError: true},
@@ -49,7 +53,7 @@ type Environment struct {
 
 // Environments returns fresh synthetic harness environments.
 func Environments() []Environment {
-	codex := agentsession.SessionRef{Agent: "codex", ID: CodexID}
+	codex := agentsession.SessionRef{Agent: "codex", ID: strings.ToLower(CodexID)}
 	pi := agentsession.SessionRef{Agent: "pi", ID: PiID}
 	return []Environment{
 		{
@@ -61,7 +65,7 @@ func Environments() []Environment {
 		{Name: "Claude Code", Env: map[string]string{"CLAUDE_CODE_SESSION_ID": ClaudeID}, Want: agentsession.SessionRef{Agent: "claude", ID: ClaudeID}},
 		{Name: "Codex thread", Env: map[string]string{"CODEX_THREAD_ID": CodexID}, Want: codex},
 		{Name: "Codex root", Env: map[string]string{"CODEX_SESSION_ID": CodexID}, Want: codex},
-		{Name: "equal Codex IDs", Env: map[string]string{"CODEX_THREAD_ID": CodexID, "CODEX_SESSION_ID": CodexID}, Want: codex},
+		{Name: "equal Codex IDs", Env: map[string]string{"CODEX_THREAD_ID": CodexID, "CODEX_SESSION_ID": strings.ToLower(CodexID)}, Want: codex},
 		{Name: "Pi", Env: map[string]string{"PI_SESSION_ID": PiID}, Want: pi},
 		{Name: "marker off", Env: map[string]string{"PI_SESSION_ID": PiID, "OMPCODE": "0"}, Want: pi},
 		{Name: "omp", Env: map[string]string{"PI_SESSION_ID": OmpID, "OMPCODE": "1"}, Want: agentsession.SessionRef{Agent: "omp", ID: OmpID}},

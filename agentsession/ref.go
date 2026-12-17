@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // SessionRef identifies a session on an optional host. An empty Agent means
@@ -19,7 +21,6 @@ var (
 	agentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	tokenPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	idPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-	uuidPattern  = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 func validateAgent(agent string) error {
@@ -29,8 +30,12 @@ func validateAgent(agent string) error {
 	return nil
 }
 
-// Validate checks the host, agent and native ID. Claude and Codex require
-// hyphenated UUIDs. Only agent-qualified IDs can contain colons.
+// Validate checks the host, agent and native ID. Agent names are 1–32
+// lowercase ASCII letters, digits or hyphens and start with a letter or digit.
+// Hosts and raw IDs are 1–128 ASCII letters, digits, dots, underscores or
+// hyphens and start with a letter or digit. Other agent-qualified IDs have the
+// same limit and may also contain colons. Claude and Codex require hyphenated
+// UUIDs. Validate does not change the reference.
 func (r SessionRef) Validate() error {
 	if r.Host != "" && !tokenPattern.MatchString(r.Host) {
 		return errors.New("invalid session host")
@@ -46,7 +51,7 @@ func (r SessionRef) Validate() error {
 			return errors.New("invalid raw session ID")
 		}
 	case "claude", "codex":
-		if !uuidPattern.MatchString(r.ID) {
+		if len(r.ID) != 36 || uuid.Validate(r.ID) != nil {
 			return fmt.Errorf("%s session ID must be a UUID", r.Agent)
 		}
 	default:
@@ -57,7 +62,11 @@ func (r SessionRef) Validate() error {
 	return nil
 }
 
-// String formats the reference as [host~][agent:]id, preserving case.
+// String formats a valid reference as [host~][agent:]id. References returned
+// by Parse, Detect and Canonicalize normalize Claude and Codex UUIDs to
+// lowercase; raw IDs and other agents' IDs retain their case. A manually
+// constructed reference must be normalized before calling String if it needs
+// to round-trip through Parse unchanged.
 func (r SessionRef) String() string {
 	text := r.ID
 	if r.Agent != "" {
@@ -67,6 +76,17 @@ func (r SessionRef) String() string {
 		text = r.Host + "~" + text
 	}
 	return text
+}
+
+// normalize validates a reference before normalizing UUID case.
+func (r SessionRef) normalize() (SessionRef, error) {
+	if err := r.Validate(); err != nil {
+		return SessionRef{}, err
+	}
+	if r.Agent == "claude" || r.Agent == "codex" {
+		r.ID = strings.ToLower(r.ID)
+	}
+	return r, nil
 }
 
 // Parse splits a reference at the host separator and the first colon.
@@ -86,10 +106,7 @@ func Parse(text string) (SessionRef, error) {
 		r.Agent, text = agent, rest
 	}
 	r.ID = text
-	if err := r.Validate(); err != nil {
-		return SessionRef{}, err
-	}
-	return r, nil
+	return r.normalize()
 }
 
 // ErrRawID means that a raw ID cannot be canonicalized without an agent.
@@ -130,8 +147,5 @@ func Canonicalize(text, agent string) (SessionRef, error) {
 		return SessionRef{}, ErrRawID
 	}
 	r.Agent = agent
-	if err := r.Validate(); err != nil {
-		return SessionRef{}, err
-	}
-	return r, nil
+	return r.normalize()
 }
