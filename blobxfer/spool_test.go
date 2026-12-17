@@ -136,9 +136,11 @@ func TestSweepReclaimsOnlyDeadFiles(t *testing.T) {
 	id := strings.Repeat("A", 22)
 	orphan := filepath.Join(f.dir, id+"-0.part")
 	dead := []string{orphan, f.path(done), f.path(expired), f.path(old)}
-	keep := []string{f.path(future), filepath.Join(f.dir, "other.part"),
+	keep := []string{
+		f.path(future), filepath.Join(f.dir, "other.part"),
 		filepath.Join(f.dir, id+"-01.part"), filepath.Join(f.dir, id+"-0.txt"),
-		filepath.Join(f.dir, id[:21]+"B-0.part")}
+		filepath.Join(f.dir, id[:21]+"B-0.part"),
+	}
 	for _, paths := range [][]string{dead, keep} {
 		for _, path := range paths {
 			require.NoError(t, os.WriteFile(path, []byte("test"), 0o600))
@@ -228,12 +230,12 @@ func TestSweepPreservesEntryErrorsWhenStopped(t *testing.T) {
 			}
 			n, err := f.Sweep(ctx, 100)
 			assert.Zero(t, n)
-			assert.ErrorIs(t, err, blobxfer.ErrInvalid)
+			require.ErrorIs(t, err, blobxfer.ErrInvalid)
 			if stop == "context" {
-				assert.ErrorIs(t, err, context.Canceled)
+				require.ErrorIs(t, err, context.Canceled)
 				assert.Len(t, seen, 1)
 			} else {
-				assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 				assert.Len(t, seen, 2)
 				for path, body := range files {
 					assertFile(t, path, body)

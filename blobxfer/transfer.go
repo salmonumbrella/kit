@@ -43,7 +43,7 @@ func (t *Transfer) Start(ctx context.Context, obj Object) (Session, error) {
 	if err := ctx.Err(); err != nil {
 		return Session{}, err
 	}
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		s, created, err := t.create(ctx, obj)
 		if err != nil || created || t.opts.Now().Before(s.ExpiresAt) {
 			return s, err
