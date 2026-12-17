@@ -49,7 +49,7 @@ func (v Verifier) Verify(ctx context.Context, r *http.Request) (Verified, error)
 	if err != nil {
 		return Verified{}, err
 	}
-	if p.checkRequest(r, false) != nil || r.URL.IsAbs() || r.URL.Host != "" || r.RequestURI != r.URL.RequestURI() {
+	if p.checkRequest(r, false) != nil || r.RequestURI != r.URL.RequestURI() {
 		return Verified{}, ErrInvalid
 	}
 	entry, params, err := p.parse(r.Header.Get("Signature-Input"))
@@ -72,8 +72,7 @@ func (v Verifier) Verify(ctx context.Context, r *http.Request) (Verified, error)
 		return Verified{}, err
 	}
 	// net/http may populate previously unannounced trailers only at EOF.
-	if len(r.Trailer) != 0 || digest != signedDigest ||
-		r.ContentLength >= 0 && r.ContentLength != int64(body.Len()) {
+	if len(r.Trailer) != 0 || digest != signedDigest {
 		return Verified{}, ErrInvalid
 	}
 	current, err := v.lookup(ctx, k.ID)

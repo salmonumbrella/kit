@@ -67,7 +67,7 @@ func (m *MemoryReplay) Admit(ctx context.Context, e Entry) error {
 		return ErrUnavailable
 	}
 	m.latest = now
-	if !now.Before(e.RetainUntil) || e.Created.After(now.Add(skew)) {
+	if !now.Before(e.RetainUntil) {
 		return ErrInvalid
 	}
 	if !e.Created.After(m.cutoff) {

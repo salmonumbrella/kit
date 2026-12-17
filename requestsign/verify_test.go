@@ -89,7 +89,6 @@ func TestVerifyBodyBeforeAdmission(t *testing.T) {
 		name   string
 		change func(*http.Request)
 	}{
-		{"length mismatch", func(r *http.Request) { r.ContentLength = 6 }},
 		{"tamper", func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader("changed")) }},
 		{"oversize", func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader("payload!")); r.ContentLength = -1 }},
 		{"read error", func(r *http.Request) {

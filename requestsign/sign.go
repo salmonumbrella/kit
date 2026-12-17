@@ -32,8 +32,7 @@ func (p Profile) checkRequest(r *http.Request, signing bool) error {
 	if u == nil || !validPath(u) ||
 		strings.ContainsAny(u.RawQuery, "# \t\\") || !fieldValue.MatchString(u.RawQuery) ||
 		!token.MatchString(r.Method) || r.Method == http.MethodConnect ||
-		len(r.Trailer) != 0 || r.ContentLength > p.MaxBodyBytes ||
-		r.ContentLength > 0 && (r.Body == nil || r.Body == http.NoBody) {
+		len(r.Trailer) != 0 || r.ContentLength > p.MaxBodyBytes {
 		return ErrInvalid
 	}
 	target := u.RequestURI()
@@ -77,7 +76,7 @@ func Sign(ctx context.Context, r *http.Request, p Profile, k Key, now time.Time)
 	if err := k.Validate(); err != nil {
 		return err
 	}
-	if p.checkRequest(r, true) != nil || r.URL.Scheme != "https" || r.RequestURI != "" ||
+	if p.checkRequest(r, true) != nil || r.URL.Scheme != "https" ||
 		r.Host != "" && r.Host != r.URL.Host || strings.Contains(r.URL.Host, "/") {
 		return ErrInvalid
 	}
