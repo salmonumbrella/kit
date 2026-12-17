@@ -197,10 +197,10 @@ func TestVerifyKeyLookupErrors(t *testing.T) {
 			require.ErrorIs(t, err, cause)
 			assert.Zero(t, got)
 			if invalid {
-				assert.ErrorIs(t, err, ErrInvalid)
-				assert.NotErrorIs(t, err, ErrUnavailable)
+				require.ErrorIs(t, err, ErrInvalid)
+				require.NotErrorIs(t, err, ErrUnavailable)
 			} else {
-				assert.ErrorIs(t, err, ErrUnavailable)
+				require.ErrorIs(t, err, ErrUnavailable)
 			}
 		}
 	}
@@ -255,7 +255,7 @@ func TestVerifyAmbiguousTarget(t *testing.T) {
 		require.NoError(t, err)
 		r := incoming(t)
 		r.URL, r.RequestURI = u, target
-		assert.ErrorIs(t, fixtureProfile().checkRequest(r, false), ErrInvalid, target)
+		require.ErrorIs(t, fixtureProfile().checkRequest(r, false), ErrInvalid, target)
 	}
 }
 

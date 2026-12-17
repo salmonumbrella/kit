@@ -123,8 +123,10 @@ func (p Profile) parse(input string) (Entry, string, error) {
 	if !ok || !valid || !expires.Equal(created.Add(p.lifetime())) {
 		return Entry{}, "", ErrInvalid
 	}
-	return Entry{KeyID: id, Nonce: values["nonce"][1:33], Created: created, Expires: expires,
-		RetainUntil: expires.Add(p.BodyGrace)}, params, nil
+	return Entry{
+		KeyID: id, Nonce: values["nonce"][1:33], Created: created, Expires: expires,
+		RetainUntil: expires.Add(p.BodyGrace),
+	}, params, nil
 }
 
 func timestamp(s string) (time.Time, bool) {

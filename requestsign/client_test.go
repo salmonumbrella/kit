@@ -63,10 +63,12 @@ type trackedBody struct {
 func (b *trackedBody) Close() error { b.closed = true; return nil }
 
 func TestClientPinning(t *testing.T) {
-	for _, base := range []string{"http://localhost", origin + "?", origin + "#", origin + "?a=1", origin + "#frag",
-		"https://user@example.test", origin + "/v1//", origin + "/./", origin + "/../", origin + "/%2F", origin + "/a\\b"} {
+	for _, base := range []string{
+		"http://localhost", origin + "?", origin + "#", origin + "?a=1", origin + "#frag",
+		"https://user@example.test", origin + "/v1//", origin + "/./", origin + "/../", origin + "/%2F", origin + "/a\\b",
+	} {
 		_, err := Client(nil, base, Profile{}, loadKey)
-		assert.ErrorIs(t, err, ErrInvalid, base)
+		require.ErrorIs(t, err, ErrInvalid, base)
 	}
 	next := roundTripFunc(func(*http.Request) (*http.Response, error) {
 		assert.Fail(t, "request escaped confinement")
@@ -74,8 +76,10 @@ func TestClientPinning(t *testing.T) {
 	})
 	tr, err := Transport(next, origin+"/v1", Profile{}, loadKey)
 	require.NoError(t, err)
-	for _, target := range []string{"http://example.test/v1", "https://other.test/v1", origin + ":444/v1",
-		origin + "/v10", origin + "/v1/../other", origin + "/v1/%2e", origin + "/v1//other", origin + "/v1#frag", origin + "/v1"} {
+	for _, target := range []string{
+		"http://example.test/v1", "https://other.test/v1", origin + ":444/v1",
+		origin + "/v10", origin + "/v1/../other", origin + "/v1/%2e", origin + "/v1//other", origin + "/v1#frag", origin + "/v1",
+	} {
 		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		require.NoError(t, err)
 		if target == origin+"/v1" {

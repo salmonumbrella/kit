@@ -47,8 +47,10 @@ func newMemoryReplay(capacity int, now func() time.Time) *MemoryReplay {
 		capacity = 8192
 	}
 	start := now().UTC()
-	return &MemoryReplay{now: now, cutoff: start.Add(skew), latest: start,
-		capacity: capacity, seen: make(map[[2]string]time.Time)}
+	return &MemoryReplay{
+		now: now, cutoff: start.Add(skew), latest: start,
+		capacity: capacity, seen: make(map[[2]string]time.Time),
+	}
 }
 
 // Admit consumes one nonce. It never evicts a live entry to make space.

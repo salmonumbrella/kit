@@ -18,8 +18,8 @@ func warmStore(capacity int, now func() time.Time) *MemoryReplay {
 func TestNewMemoryReplayCapacity(t *testing.T) {
 	m, err := NewMemoryReplay(-1)
 	assert.Nil(t, m)
-	assert.ErrorIs(t, err, ErrInvalid)
-	assert.ErrorContains(t, err, "-1")
+	require.ErrorIs(t, err, ErrInvalid)
+	require.ErrorContains(t, err, "-1")
 }
 
 func TestMemoryReplay(t *testing.T) {
@@ -31,20 +31,20 @@ func TestMemoryReplay(t *testing.T) {
 	other := e
 	other.KeyID = "two"
 	other.RetainUntil = instant.Add(time.Minute)
-	assert.ErrorIs(t, m.Admit(t.Context(), other), ErrUnavailable)
+	require.ErrorIs(t, m.Admit(t.Context(), other), ErrUnavailable)
 	now = e.Expires
-	assert.ErrorIs(t, m.Admit(t.Context(), e), ErrReplay)
+	require.ErrorIs(t, m.Admit(t.Context(), e), ErrReplay)
 	now = e.RetainUntil
-	assert.ErrorIs(t, m.Admit(t.Context(), e), ErrInvalid)
+	require.ErrorIs(t, m.Admit(t.Context(), e), ErrInvalid)
 	require.NoError(t, m.Admit(t.Context(), other))
 	now = instant
-	assert.ErrorIs(t, m.Admit(t.Context(), e), ErrUnavailable)
+	require.ErrorIs(t, m.Admit(t.Context(), e), ErrUnavailable)
 
 	restarted := newMemoryReplay(0, clock)
 	now = instant.Add(6 * time.Second)
-	assert.ErrorIs(t, restarted.Admit(t.Context(), e), ErrUnavailable)
+	require.ErrorIs(t, restarted.Admit(t.Context(), e), ErrUnavailable)
 	e = Entry{KeyID: "one", Nonce: nonce, Created: instant.Add(5 * time.Second), Expires: instant.Add(35 * time.Second), RetainUntil: instant.Add(45 * time.Second)}
-	assert.ErrorIs(t, restarted.Admit(t.Context(), e), ErrUnavailable)
+	require.ErrorIs(t, restarted.Admit(t.Context(), e), ErrUnavailable)
 	e.Created = now
 	e.Expires = now.Add(30 * time.Second)
 	e.RetainUntil = now.Add(40 * time.Second)

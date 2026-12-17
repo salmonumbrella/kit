@@ -79,8 +79,10 @@ func TestSignatureVector(t *testing.T) {
 
 	for _, tc := range []struct{ input, sig string }{
 		{params, wireSignature},
-		{strings.Replace(params, `keyid="key-1";alg="hmac-sha256"`, `alg="hmac-sha256";keyid="key-1"`, 1),
-			"sig1=:YynktCInwweIrI1Rvs1kPsa/n6fvAFwnEza0qhWSKvI=:"},
+		{
+			strings.Replace(params, `keyid="key-1";alg="hmac-sha256"`, `alg="hmac-sha256";keyid="key-1"`, 1),
+			"sig1=:YynktCInwweIrI1Rvs1kPsa/n6fvAFwnEza0qhWSKvI=:",
+		},
 	} {
 		r := incoming(t)
 		r.Header.Set("Signature-Input", "sig1="+tc.input)
@@ -93,38 +95,53 @@ func TestSignatureVector(t *testing.T) {
 
 func TestSignatureInput(t *testing.T) {
 	for _, tc := range []struct{ old, replacement string }{
-		{"sig1=", "sig2="}, {"@method", "@path"}, {"authorization", "extra"},
-		{";expires=", ";created="}, {";expires=", ";other="},
-		{"1700000000", "01700000000"}, {"1700000000", "+1700000000"},
+		{"sig1=", "sig2="},
+		{"@method", "@path"},
+		{"authorization", "extra"},
+		{";expires=", ";created="},
+		{";expires=", ";other="},
+		{"1700000000", "01700000000"},
+		{"1700000000", "+1700000000"},
 		{"1700000030", "1700000091"},
-		{nonce, nonce[1:]}, {nonce, nonce[1:] + "/"}, {"key-1", "key 1"},
-		{"key-1", strings.Repeat("k", 129)}, {"hmac-sha256", "rsa-sha256"},
-		{";alg=", "; alg="}, {";alg=", ";unknown=?1;alg="},
+		{nonce, nonce[1:]},
+		{nonce, nonce[1:] + "/"},
+		{"key-1", "key 1"},
+		{"key-1", strings.Repeat("k", 129)},
+		{"hmac-sha256", "rsa-sha256"},
+		{";alg=", "; alg="},
+		{";alg=", ";unknown=?1;alg="},
 		{`"hmac-sha256"`, `"hmac-sha256", sig2=()`},
 	} {
 		input := strings.Replace("sig1="+params, tc.old, tc.replacement, 1)
 		_, _, err := fixtureProfile().parse(input)
-		assert.ErrorIs(t, err, ErrInvalid, input)
+		require.ErrorIs(t, err, ErrInvalid, input)
 	}
 	longTimes := strings.Replace("sig1="+params, "1700000000", "1000000000000000", 1)
 	longTimes = strings.Replace(longTimes, "1700000030", "1000000000000030", 1)
 	_, _, err := fixtureProfile().parse(longTimes)
-	assert.ErrorIs(t, err, ErrInvalid)
+	require.ErrorIs(t, err, ErrInvalid)
 }
 
 func TestProfileLimits(t *testing.T) {
 	require.NoError(t, Profile{Lifetime: 90 * time.Second}.Validate())
 	for _, p := range []Profile{
-		{Lifetime: 91 * time.Second}, {Lifetime: -time.Second}, {Lifetime: time.Millisecond},
-		{MaxBodyBytes: -1}, {MaxBodyBytes: math.MaxInt64}, {BodyGrace: -time.Second},
-		{Headers: []string{"Foo", "foo"}}, {Headers: []string{"signature-input"}},
-		{Headers: []string{"Content-Type"}}, {Headers: []string{"@method"}},
-		{Headers: []string{"bad header"}}, {Headers: []string{"host"}},
+		{Lifetime: 91 * time.Second},
+		{Lifetime: -time.Second},
+		{Lifetime: time.Millisecond},
+		{MaxBodyBytes: -1},
+		{MaxBodyBytes: math.MaxInt64},
+		{BodyGrace: -time.Second},
+		{Headers: []string{"Foo", "foo"}},
+		{Headers: []string{"signature-input"}},
+		{Headers: []string{"Content-Type"}},
+		{Headers: []string{"@method"}},
+		{Headers: []string{"bad header"}},
+		{Headers: []string{"host"}},
 	} {
-		assert.ErrorIs(t, p.Validate(), ErrInvalid)
+		require.ErrorIs(t, p.Validate(), ErrInvalid)
 	}
-	assert.ErrorIs(t, Key{ID: "a", Secret: make([]byte, 63)}.Validate(), ErrInvalid)
-	assert.ErrorIs(t, Key{ID: "a/b", Secret: make([]byte, 64)}.Validate(), ErrInvalid)
+	require.ErrorIs(t, Key{ID: "a", Secret: make([]byte, 63)}.Validate(), ErrInvalid)
+	require.ErrorIs(t, Key{ID: "a/b", Secret: make([]byte, 64)}.Validate(), ErrInvalid)
 }
 
 func TestSignBodyAndDuplicateHeader(t *testing.T) {
