@@ -20,6 +20,8 @@ import (
 const maxSecretBytes = 512
 
 // Options configures issuance and verification. Prefixes may be empty.
+// Verification accepts secrets with the configured prefix and at most 512
+// bytes; use a separate service or an empty prefix for other legacy prefixes.
 // A zero MaxTokenTTL disables exchange and token verification.
 // Now defaults to time.Now.
 type Options struct {
@@ -118,6 +120,7 @@ func (m Minted) valid(prefix string) bool {
 }
 
 // Create persists a newly minted credential without its secret.
+// It is not idempotent: retrying the same Minted returns ErrConflict.
 func (s *Service) Create(ctx context.Context, m Minted) error {
 	if !m.valid(s.opts.CredentialPrefix) || !m.record.active(s.opts.Now()) {
 		return ErrInvalid

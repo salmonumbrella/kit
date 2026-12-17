@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"go.kenn.io/kit/atomicfile"
 	"go.kenn.io/kit/safefileio"
 )
 
@@ -44,7 +45,11 @@ func ReserveFile(path string) (*Reservation, error) {
 		release()
 		return nil, err
 	}
-	return &Reservation{path: resolved, file: file, release: release}, nil
+	r := &Reservation{path: resolved, file: file, release: release}
+	if err := atomicfile.SyncDir(filepath.Dir(resolved)); err != nil {
+		return nil, errors.Join(err, r.Abort())
+	}
+	return r, nil
 }
 
 // Path returns the resolved path to use with secretref.Ref{File: path}.

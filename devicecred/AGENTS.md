@@ -13,5 +13,6 @@
 - Check the parent on every token use. Return only the token's scopes and
   reject tokens whose scopes exceed the parent's current grant.
 - Reserve private files exclusively through safefileio. Never replace an entry
-  or remove a substitute. Keep committed values round-trippable through
+  or remove a substitute. Sync the parent before returning the reservation.
+  Keep committed values round-trippable through
   secretref and refuse all credential-bearing redirects.
