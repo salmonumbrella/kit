@@ -50,6 +50,9 @@ func (t *Transfer) Start(ctx context.Context, obj Object) (Session, error) {
 			return s, err
 		}
 		s, err = t.Status(ctx, s.ID)
+		if err == nil && s.State != Open {
+			return Session{}, ErrConflict
+		}
 		if !errors.Is(err, ErrExpired) || attempt == 1 {
 			return s, err
 		}

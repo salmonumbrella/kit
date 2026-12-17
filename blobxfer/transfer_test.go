@@ -118,6 +118,49 @@ func TestStartReplacesLazilyExpiredSession(t *testing.T) {
 	assert.NoFileExists(t, f.path(old))
 }
 
+type createHookStore struct {
+	blobxfer.Store
+	afterCreate func()
+}
+
+func (s createHookStore) Create(ctx context.Context, proposed blobxfer.Session) (blobxfer.Session, bool, error) {
+	current, created, err := s.Store.Create(ctx, proposed)
+	if err == nil && !created {
+		s.afterCreate()
+	}
+	return current, created, err
+}
+
+func TestStartConflictsWhenFinalizerCompletesAfterCreate(t *testing.T) {
+	f := newFixture(t)
+	s := f.start(t, "abc", "abc")
+	committing := make(chan struct{})
+	resume := make(chan struct{})
+	finished := make(chan error, 1)
+	go func() {
+		_, err := f.Finalize(t.Context(), s.ID, func(_ context.Context, _ blobxfer.Object, r io.Reader) error {
+			_, err := io.Copy(io.Discard, r)
+			close(committing)
+			<-resume
+			return err
+		})
+		finished <- err
+	}()
+	<-committing
+	f.now = s.ExpiresAt
+	store := createHookStore{Store: f.store, afterCreate: func() {
+		close(resume)
+		require.NoError(t, <-finished)
+	}}
+	transfer, err := blobxfer.New(blobxfer.Options{
+		Store: store, Spool: f.spool, MaxChunk: 4, TTL: time.Hour,
+		Now: func() time.Time { return f.now },
+	})
+	require.NoError(t, err)
+	_, err = transfer.Start(t.Context(), s.Object)
+	require.ErrorIs(t, err, blobxfer.ErrConflict)
+}
+
 func TestAppendFencesOffsetsAndLengths(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t)
