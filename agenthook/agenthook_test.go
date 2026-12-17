@@ -19,6 +19,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kit/agentsession"
+	"go.kenn.io/kit/agentsession/agentsessiontest"
 	"go.kenn.io/kit/atomicfile"
 	"gopkg.in/yaml.v3"
 )
@@ -1007,6 +1009,33 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 			for key, want := range tt.want {
 				assert.Equal(t, want, got[key], key)
 			}
+		})
+	}
+}
+
+func TestNormalizePreservesSessionIDs(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		agent Agent
+		id    string
+		event string
+	}{
+		{AgentClaude, agentsessiontest.ClaudeID, "SessionStart"},
+		{AgentCodex, agentsessiontest.CodexID, "SessionStart"},
+		{AgentPi, agentsessiontest.PiID, "session_start"},
+		{AgentOmp, agentsessiontest.OmpID, "SessionStart"},
+	} {
+		t.Run(string(tt.agent), func(t *testing.T) {
+			t.Parallel()
+			payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":%q}`, tt.id, tt.event)
+			data, err := normalize(tt.agent, strings.NewReader(payload))
+			require.NoError(t, err)
+			var input CommonInput
+			require.NoError(t, json.Unmarshal(data, &input))
+			assert.Equal(t, EventSessionStart, input.HookEventName)
+			assert.Equal(t, tt.id, input.SessionID)
+			ref := agentsession.SessionRef{Agent: string(tt.agent), ID: input.SessionID}
+			require.NoError(t, ref.Validate())
 		})
 	}
 }
