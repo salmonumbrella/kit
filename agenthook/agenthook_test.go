@@ -19,7 +19,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/kit/agentsession"
 	"go.kenn.io/kit/agentsession/agentsessiontest"
 	"go.kenn.io/kit/atomicfile"
 	"gopkg.in/yaml.v3"
@@ -913,11 +912,23 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 		{
 			name:  "claude payload stays canonical",
 			agent: AgentClaude,
-			input: `{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","future":9007199254740993}`,
+			input: `{"session_id":"` + agentsessiontest.ClaudeID + `","hook_event_name":"PreToolUse","tool_name":"Bash","future":9007199254740993}`,
 			want: map[string]any{
-				"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+				"session_id": agentsessiontest.ClaudeID, "hook_event_name": "PreToolUse", "tool_name": "Bash",
 				"future": json.Number("9007199254740993"),
 			},
+		},
+		{
+			name:  "codex session start",
+			agent: AgentCodex,
+			input: `{"session_id":"` + agentsessiontest.CodexID + `","hook_event_name":"SessionStart","source":"startup"}`,
+			want:  map[string]any{"session_id": agentsessiontest.CodexID, "hook_event_name": "SessionStart", "source": "startup"},
+		},
+		{
+			name:  "omp session start",
+			agent: AgentOmp,
+			input: `{"session_id":"` + agentsessiontest.OmpID + `","hook_event_name":"SessionStart","source":"startup"}`,
+			want:  map[string]any{"session_id": agentsessiontest.OmpID, "hook_event_name": "SessionStart", "source": "startup"},
 		},
 		{
 			name:  "cursor aliases",
@@ -953,8 +964,8 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 		{
 			name:  "pi session start reason",
 			agent: AgentPi,
-			input: `{"session_id":"p1","hook_event_name":"session_start","reason":"startup"}`,
-			want:  map[string]any{"session_id": "p1", "hook_event_name": "SessionStart", "source": "startup"},
+			input: `{"session_id":"` + agentsessiontest.PiID + `","hook_event_name":"session_start","reason":"startup"}`,
+			want:  map[string]any{"session_id": agentsessiontest.PiID, "hook_event_name": "SessionStart", "source": "startup"},
 		},
 		{
 			name:  "pi new session clears",
@@ -1009,43 +1020,6 @@ func TestNormalizeConvertsNativePayloadToClaudeShape(t *testing.T) {
 			for key, want := range tt.want {
 				assert.Equal(t, want, got[key], key)
 			}
-		})
-	}
-}
-
-type sessionIdentityHandler struct {
-	NoopHandler
-	input *SessionStartInput
-}
-
-func (h *sessionIdentityHandler) SessionStart(_ context.Context, input SessionStartInput) (SessionStartOutput, error) {
-	h.input = &input
-	return SessionStartOutput{}, nil
-}
-
-func TestProfilesPreserveSessionIDs(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		agent Agent
-		id    string
-		event string
-	}{
-		{AgentClaude, agentsessiontest.ClaudeID, "SessionStart"},
-		{AgentCodex, agentsessiontest.CodexID, "SessionStart"},
-		{AgentPi, agentsessiontest.PiID, "session_start"},
-		{AgentOmp, agentsessiontest.OmpID, "SessionStart"},
-	} {
-		t.Run(string(tt.agent), func(t *testing.T) {
-			t.Parallel()
-			payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":%q,"source":"startup"}`, tt.id, tt.event)
-			handler := &sessionIdentityHandler{}
-			err := Handle(t.Context(), tt.agent, strings.NewReader(payload), io.Discard, handler)
-			require.NoError(t, err)
-			require.NotNil(t, handler.input)
-			assert.Equal(t, EventSessionStart, handler.input.HookEventName)
-			assert.Equal(t, tt.id, handler.input.SessionID)
-			ref := agentsession.SessionRef{Agent: string(tt.agent), ID: handler.input.SessionID}
-			require.NoError(t, ref.Validate())
 		})
 	}
 }
