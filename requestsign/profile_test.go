@@ -146,3 +146,38 @@ func TestSignBody(t *testing.T) {
 		})
 	}
 }
+
+func TestSignTransportManagedCoveredHeaders(t *testing.T) {
+	for _, name := range []string{"User-Agent", "Accept-Encoding"} {
+		for _, value := range []string{"missing", "empty", "explicit"} {
+			t.Run(name+"/"+value, func(t *testing.T) {
+				p := Profile{Headers: []string{strings.ToLower(name)}}
+				r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin+"/", nil)
+				require.NoError(t, err)
+				if value != "missing" {
+					header := ""
+					if value == "explicit" {
+						header = "fixture"
+					}
+					r.Header.Set(name, header)
+				}
+				err = Sign(t.Context(), r, p, fixtureKey(), instant)
+				if value != "explicit" {
+					require.ErrorIs(t, err, ErrInvalid)
+					assert.Empty(t, r.Header.Get("Signature"))
+					return
+				}
+				require.NoError(t, err)
+				in := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+				in.Header = r.Header.Clone()
+				v := verifier()
+				v.Profile = p
+				_, err = v.Verify(t.Context(), in)
+				require.NoError(t, err)
+				in.Header.Del(name)
+				_, err = v.Verify(t.Context(), in)
+				assert.ErrorIs(t, err, ErrInvalid)
+			})
+		}
+	}
+}

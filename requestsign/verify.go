@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -99,7 +100,10 @@ func (v Verifier) lookup(ctx context.Context, id string) (Key, error) {
 	}
 	k, err := v.Keys(ctx, id)
 	if err != nil {
-		return Key{}, fmt.Errorf("requestsign: look up key: %w", err)
+		if errors.Is(err, ErrInvalid) {
+			return Key{}, err
+		}
+		return Key{}, fmt.Errorf("%w: look up key: %w", ErrUnavailable, err)
 	}
 	if k.ID != id || k.Validate() != nil {
 		return Key{}, ErrInvalid

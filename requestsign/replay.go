@@ -2,6 +2,7 @@ package requestsign
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -31,11 +32,14 @@ type MemoryReplay struct {
 
 // NewMemoryReplay starts a restart cutoff. Signatures created through the
 // first five seconds may have been admitted before startup and are refused.
-// A zero capacity selects 8192 entries.
+// A zero capacity selects 8192 entries; a negative capacity is invalid.
 // Capacity is the number of live nonces, roughly requests per second times
 // (Lifetime + BodyGrace + 5 seconds of skew); a full store returns ErrUnavailable.
-func NewMemoryReplay(capacity int) *MemoryReplay {
-	return newMemoryReplay(capacity, time.Now)
+func NewMemoryReplay(capacity int) (*MemoryReplay, error) {
+	if capacity < 0 {
+		return nil, fmt.Errorf("%w: negative replay capacity %d", ErrInvalid, capacity)
+	}
+	return newMemoryReplay(capacity, time.Now), nil
 }
 
 func newMemoryReplay(capacity int, now func() time.Time) *MemoryReplay {

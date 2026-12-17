@@ -4,6 +4,8 @@
   order and check both directions against independent fixed vectors.
 - Derive the public target from trusted configuration and the original request
   target. Never trust forwarded headers or a request-supplied identity.
+- Reject covered User-Agent and Accept-Encoding fields that are missing or
+  empty when signing; verification still requires every covered field.
 - Return a stored key ID only after checking the MAC, bounded body, trailers,
   current key and atomic nonce admission. Both verifier and replay store must
   refuse admission at or after the end of retention.

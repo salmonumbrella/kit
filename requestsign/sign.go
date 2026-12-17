@@ -124,6 +124,10 @@ func (p Profile) sign(r *http.Request, k Key, target, digest, nonce string, now 
 		r.Header = make(http.Header)
 	}
 	for _, name := range p.fields() {
+		canonical := http.CanonicalHeaderKey(name)
+		if (canonical == "User-Agent" || canonical == "Accept-Encoding") && r.Header.Get(name) == "" {
+			return fmt.Errorf("%w: covered %s must be nonempty", ErrInvalid, canonical)
+		}
 		if len(r.Header.Values(name)) == 0 {
 			r.Header.Set(name, "")
 		}

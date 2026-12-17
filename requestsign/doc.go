@@ -9,7 +9,8 @@
 // signs, backslashes, double slashes or dot segments. Queries must contain no
 // spaces, # or backslashes and must parse with url.ParseQuery; invalid targets
 // return ErrInvalid. Cover headers that a transport may add, drop or rewrite,
-// such as User-Agent or Accept-Encoding, only when explicitly set.
+// such as User-Agent or Accept-Encoding, only when explicitly set to a
+// nonempty value; signing rejects these covered fields otherwise.
 // Include Authorization and any application headers whose integrity matters.
 // Trailers and content encodings are unsupported.
 // Signature parameters are created, expires, nonce (24 random bytes in raw
@@ -24,7 +25,9 @@
 // Configure ExternalURL from trusted settings. For a public request to
 // https://example.test/api/items, use https://example.test if the server
 // receives /api/items, or https://example.test/api if a trusted proxy strips
-// /api. The proxy must preserve every covered field, including empty values;
+// /api. If the proxy maps both /api and /api/ to /, sign /api/ or avoid an
+// authenticated route at the bare prefix: the verifier reconstructs /api/.
+// The proxy must preserve every covered field, including empty values;
 // a missing covered field fails verification. Host and forwarding headers never
 // supply the signed origin. Restrict access to that listener and enforce TLS
 // at the public boundary. Set request

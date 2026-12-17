@@ -2,6 +2,8 @@ package requestsign
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -162,6 +164,35 @@ func TestVerifyKeyAndStore(t *testing.T) {
 			require.Error(t, err)
 			assert.Zero(t, got)
 		})
+	}
+}
+
+func TestVerifyKeyLookupErrors(t *testing.T) {
+	for _, call := range []int{1, 2} {
+		for _, invalid := range []bool{false, true} {
+			v := verifier()
+			cause := errors.New("key store failure")
+			if invalid {
+				cause = fmt.Errorf("revoked: %w", ErrInvalid)
+			}
+			calls := 0
+			v.Keys = func(context.Context, string) (Key, error) {
+				calls++
+				if calls == call {
+					return Key{}, cause
+				}
+				return fixtureKey(), nil
+			}
+			got, err := v.Verify(t.Context(), incoming(t))
+			require.ErrorIs(t, err, cause)
+			assert.Zero(t, got)
+			if invalid {
+				assert.ErrorIs(t, err, ErrInvalid)
+				assert.NotErrorIs(t, err, ErrUnavailable)
+			} else {
+				assert.ErrorIs(t, err, ErrUnavailable)
+			}
+		}
 	}
 }
 

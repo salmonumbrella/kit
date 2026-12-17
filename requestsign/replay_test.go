@@ -15,6 +15,18 @@ func warmStore(capacity int, now func() time.Time) *MemoryReplay {
 	return m
 }
 
+func TestNewMemoryReplayCapacity(t *testing.T) {
+	for _, capacity := range []int{0, 1} {
+		m, err := NewMemoryReplay(capacity)
+		require.NoError(t, err)
+		require.NotNil(t, m)
+	}
+	m, err := NewMemoryReplay(-1)
+	assert.Nil(t, m)
+	assert.ErrorIs(t, err, ErrInvalid)
+	assert.ErrorContains(t, err, "-1")
+}
+
 func TestMemoryReplay(t *testing.T) {
 	now := instant
 	clock := func() time.Time { return now }
