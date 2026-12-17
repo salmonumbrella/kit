@@ -117,6 +117,60 @@ func TestVerifyUnauthorized(t *testing.T) {
 	require.ErrorIs(t, err, devicecred.ErrUnauthorized)
 }
 
+// writeCountingStore detects calls even when an underlying store rejects them.
+type writeCountingStore struct {
+	devicecred.Store
+	creates int
+	rotates int
+}
+
+func (s *writeCountingStore) Create(ctx context.Context, r devicecred.Record) error {
+	s.creates++
+	return s.Store.Create(ctx, r)
+}
+
+func (s *writeCountingStore) Rotate(ctx context.Context, replaces string, r devicecred.Record) (devicecred.Record, error) {
+	s.rotates++
+	return s.Store.Rotate(ctx, replaces, r)
+}
+
+func TestCreateExpiredMinted(t *testing.T) {
+	_, store := setup(t)
+	counting := &writeCountingStore{Store: store}
+	s, err := devicecred.New(counting, devicecred.Options{
+		CredentialPrefix: "dev_", Now: func() time.Time { return store.now },
+	})
+	require.NoError(t, err)
+	m, err := s.Mint("group", "station", []string{"read"}, store.now.Add(time.Second))
+	require.NoError(t, err)
+	store.now = m.Record().ExpiresAt
+	require.ErrorIs(t, s.Create(t.Context(), m), devicecred.ErrInvalid)
+	assert.Zero(t, counting.creates)
+	assert.Empty(t, store.records)
+}
+
+func TestRotateExpiredMinted(t *testing.T) {
+	_, store := setup(t)
+	counting := &writeCountingStore{Store: store}
+	s, err := devicecred.New(counting, devicecred.Options{
+		CredentialPrefix: "dev_", Now: func() time.Time { return store.now },
+	})
+	require.NoError(t, err)
+	first := mint(t, s)
+	require.NoError(t, s.Create(t.Context(), first))
+	replacement, err := s.Mint("group", "station", []string{"read"}, store.now.Add(time.Second))
+	require.NoError(t, err)
+	store.now = replacement.Record().ExpiresAt.Add(time.Second)
+	got, err := s.Rotate(t.Context(), first.Record().ID, replacement)
+	require.ErrorIs(t, err, devicecred.ErrInvalid)
+	assert.Zero(t, got)
+	assert.Zero(t, counting.rotates)
+	assert.Len(t, store.records, 1)
+	assert.Equal(t, first.Record(), store.records[first.Record().ID])
+	_, err = s.Verify(t.Context(), first.Record().ID, first.Secret.Value)
+	require.NoError(t, err)
+}
+
 func TestRotateRetry(t *testing.T) {
 	s, _ := setup(t)
 	ctx := t.Context()

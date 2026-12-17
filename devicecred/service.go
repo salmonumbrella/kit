@@ -119,7 +119,7 @@ func (m Minted) valid(prefix string) bool {
 
 // Create persists a newly minted credential without its secret.
 func (s *Service) Create(ctx context.Context, m Minted) error {
-	if !m.valid(s.opts.CredentialPrefix) {
+	if !m.valid(s.opts.CredentialPrefix) || !m.record.active(s.opts.Now()) {
 		return ErrInvalid
 	}
 	return s.store.Create(ctx, m.Record())
@@ -128,9 +128,10 @@ func (s *Service) Create(ctx context.Context, m Minted) error {
 // Rotate replaces one credential atomically. Retry with the original
 // predecessor ID and the same Minted, even if the first result was lost.
 // The application must retain the minted secret across any retry boundary;
-// the store cannot recover it from the digest.
+// the store cannot recover it from the digest. If the replacement is lost,
+// revoke it and enroll again.
 func (s *Service) Rotate(ctx context.Context, replaces string, m Minted) (Record, error) {
-	if replaces == "" || !m.valid(s.opts.CredentialPrefix) {
+	if replaces == "" || !m.valid(s.opts.CredentialPrefix) || !m.record.active(s.opts.Now()) {
 		return Record{}, ErrInvalid
 	}
 	return s.store.Rotate(ctx, replaces, m.Record())
