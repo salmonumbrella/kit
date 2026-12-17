@@ -20,7 +20,9 @@ type Reservation struct {
 
 // ReserveFile claims path before requesting a credential. The parent must
 // already exist and meet secretref's trust policy. Keep the directory and
-// its ancestors protected from modification throughout the reservation.
+// its ancestors protected from modification throughout the reservation. A crash
+// can leave an empty reservation; after confirming it is stale, remove it
+// before retrying.
 func ReserveFile(path string) (*Reservation, error) {
 	if path == "" || strings.TrimSpace(path) != path {
 		return nil, ErrInvalid

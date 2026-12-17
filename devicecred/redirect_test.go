@@ -53,3 +53,9 @@ func TestNoRedirect(t *testing.T) {
 	require.NoError(t, original.CheckRedirect(nil, nil))
 	assert.True(t, called)
 }
+
+func TestNoRedirectNilClient(t *testing.T) {
+	client := devicecred.NoRedirect(nil)
+	require.NotSame(t, http.DefaultClient, client)
+	require.ErrorIs(t, client.CheckRedirect(nil, nil), http.ErrUseLastResponse)
+}

@@ -6,10 +6,11 @@
 // from a display name.
 //
 // Mint once, then Create or Rotate. Keep the same Minted for an ambiguous
-// rotation retry and deliver its secret only after success. Clients can
-// ReserveFile before enrollment and read the committed value through
-// secretref.Ref{File: reservation.Path()}.Resolve(). Use NoRedirect for
-// requests carrying credentials.
+// rotation retry and deliver its secret only after success. Applications must
+// retain the minted value across retries; a digest cannot recover its secret.
+// Clients can ReserveFile before enrollment and read the committed value
+// through secretref.Ref{File: reservation.Path()}.Resolve(). Use NoRedirect
+// for requests carrying credentials.
 package devicecred
 
 import (
@@ -101,6 +102,7 @@ type Store interface {
 
 	// Revoke marks only id revoked and reports whether it changed.
 	Revoke(ctx context.Context, id string, at time.Time) (bool, error)
+	// Applications own retention and cleanup of expired token records.
 	CreateToken(ctx context.Context, token TokenRecord) error
 	LookupToken(ctx context.Context, digest [sha256.Size]byte) (TokenRecord, error)
 }

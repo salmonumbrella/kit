@@ -1,8 +1,10 @@
 package devicecred_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -233,5 +235,82 @@ func TestVerifyTokenLifecycle(t *testing.T) {
 			require.ErrorIs(t, err, devicecred.ErrUnauthorized)
 			assert.Zero(t, got)
 		})
+	}
+}
+
+// lookupErrorStore injects failures at each independent lookup boundary.
+type lookupErrorStore struct {
+	devicecred.Store
+	digestErr error
+	tokenErr  error
+	parentErr error
+}
+
+func (s lookupErrorStore) LookupDigest(ctx context.Context, digest [sha256.Size]byte) (devicecred.Record, error) {
+	if s.digestErr != nil {
+		return devicecred.Record{}, s.digestErr
+	}
+	return s.Store.LookupDigest(ctx, digest)
+}
+
+func (s lookupErrorStore) LookupToken(ctx context.Context, digest [sha256.Size]byte) (devicecred.TokenRecord, error) {
+	if s.tokenErr != nil {
+		return devicecred.TokenRecord{}, s.tokenErr
+	}
+	return s.Store.LookupToken(ctx, digest)
+}
+
+func (s lookupErrorStore) Lookup(ctx context.Context, id string) (devicecred.Record, error) {
+	if s.parentErr != nil {
+		return devicecred.Record{}, s.parentErr
+	}
+	return s.Store.Lookup(ctx, id)
+}
+
+func TestLookupErrors(t *testing.T) {
+	original, store := setup(t)
+	m := mint(t, original)
+	require.NoError(t, original.Create(t.Context(), m))
+	token, err := original.Exchange(t.Context(), "", m.Secret.Value, []string{"read"}, time.Minute)
+	require.NoError(t, err)
+	sentinel := errors.New("store unavailable")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"store failure", sentinel, sentinel},
+		{"wrapped not found", fmt.Errorf("missing: %w", devicecred.ErrNotFound), devicecred.ErrUnauthorized},
+	} {
+		for _, path := range []string{"verify", "exchange", "token", "parent"} {
+			t.Run(tc.name+"/"+path, func(t *testing.T) {
+				failing := lookupErrorStore{Store: store}
+				switch path {
+				case "verify", "exchange":
+					failing.digestErr = tc.err
+				case "token":
+					failing.tokenErr = tc.err
+				case "parent":
+					failing.parentErr = tc.err
+				}
+				s, err := devicecred.New(failing, devicecred.Options{
+					CredentialPrefix: "dev_", TokenPrefix: "tok_", MaxTokenTTL: time.Hour,
+					Now: func() time.Time { return store.now },
+				})
+				require.NoError(t, err)
+				switch path {
+				case "verify":
+					_, err = s.Verify(t.Context(), "", m.Secret.Value)
+				case "exchange":
+					_, err = s.Exchange(t.Context(), "", m.Secret.Value, []string{"read"}, time.Minute)
+				default:
+					_, err = s.VerifyToken(t.Context(), token.Secret.Value, "read")
+				}
+				require.ErrorIs(t, err, tc.want)
+				if tc.want == sentinel {
+					assert.NotErrorIs(t, err, devicecred.ErrUnauthorized)
+				}
+			})
+		}
 	}
 }

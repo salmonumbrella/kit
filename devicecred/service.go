@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -126,6 +127,8 @@ func (s *Service) Create(ctx context.Context, m Minted) error {
 
 // Rotate replaces one credential atomically. Retry with the original
 // predecessor ID and the same Minted, even if the first result was lost.
+// The application must retain the minted secret across any retry boundary;
+// the store cannot recover it from the digest.
 func (s *Service) Rotate(ctx context.Context, replaces string, m Minted) (Record, error) {
 	if replaces == "" || !m.valid(s.opts.CredentialPrefix) {
 		return Record{}, ErrInvalid
@@ -147,7 +150,8 @@ func (r Record) active(now time.Time) bool {
 }
 
 // Verify accepts an optional ID. If supplied it must match the record found
-// by digest. All authentication failures return ErrUnauthorized.
+// by digest. Credential-check failures return ErrUnauthorized; store failures
+// are returned wrapped.
 func (s *Service) Verify(ctx context.Context, id, secret string) (Grant, error) {
 	r, err := s.authenticate(ctx, id, secret)
 	if err != nil {
@@ -162,7 +166,13 @@ func (s *Service) authenticate(ctx context.Context, id, secret string) (Record, 
 		return Record{}, ErrUnauthorized
 	}
 	r, err := s.store.LookupDigest(ctx, sum)
-	if err != nil || subtle.ConstantTimeCompare(sum[:], r.Digest[:]) != 1 ||
+	if errors.Is(err, ErrNotFound) {
+		return Record{}, ErrUnauthorized
+	}
+	if err != nil {
+		return Record{}, fmt.Errorf("devicecred: lookup credential digest: %w", err)
+	}
+	if subtle.ConstantTimeCompare(sum[:], r.Digest[:]) != 1 ||
 		(id != "" && id != r.ID) || !r.active(s.opts.Now()) {
 		return Record{}, ErrUnauthorized
 	}
@@ -213,13 +223,25 @@ func (s *Service) VerifyToken(ctx context.Context, token, required string) (Gran
 		return Grant{}, ErrUnauthorized
 	}
 	t, err := s.store.LookupToken(ctx, sum)
-	if err != nil || subtle.ConstantTimeCompare(sum[:], t.Digest[:]) != 1 ||
+	if errors.Is(err, ErrNotFound) {
+		return Grant{}, ErrUnauthorized
+	}
+	if err != nil {
+		return Grant{}, fmt.Errorf("devicecred: lookup token: %w", err)
+	}
+	if subtle.ConstantTimeCompare(sum[:], t.Digest[:]) != 1 ||
 		t.CredentialID == "" || !slices.Contains(t.Scopes, required) {
 		return Grant{}, ErrUnauthorized
 	}
 	parent, err := s.store.Lookup(ctx, t.CredentialID)
+	if errors.Is(err, ErrNotFound) {
+		return Grant{}, ErrUnauthorized
+	}
+	if err != nil {
+		return Grant{}, fmt.Errorf("devicecred: lookup token parent: %w", err)
+	}
 	now := s.opts.Now()
-	if err != nil || parent.ID != t.CredentialID || !parent.active(now) ||
+	if parent.ID != t.CredentialID || !parent.active(now) ||
 		!t.ExpiresAt.After(now) || !subset(t.Scopes, parent.Scopes) {
 		return Grant{}, ErrUnauthorized
 	}
