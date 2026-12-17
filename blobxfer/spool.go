@@ -224,7 +224,7 @@ func (t *Transfer) Sweep(ctx context.Context, limit int) (int, error) {
 	var entryErrors []error
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return removed, err
+			return removed, errors.Join(append(entryErrors, err)...)
 		}
 		file, ok := parseName(entry.Name())
 		if !ok || !entry.Type().IsRegular() {
@@ -234,7 +234,7 @@ func (t *Transfer) Sweep(ctx context.Context, limit int) (int, error) {
 		switch {
 		case errors.Is(err, ErrNotFound):
 		case err != nil:
-			return removed, err
+			return removed, errors.Join(append(entryErrors, err)...)
 		default:
 			if err := s.validate(file.ID); err != nil {
 				entryErrors = append(entryErrors, err)

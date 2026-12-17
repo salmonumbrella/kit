@@ -209,3 +209,39 @@ func TestSweepContinuesAfterEntryErrors(t *testing.T) {
 	assert.DirExists(t, f.path(broken))
 	assert.NoFileExists(t, f.path(orphan))
 }
+
+func TestSweepPreservesEntryErrorsWhenStopped(t *testing.T) {
+	for _, stop := range []string{"peek", "context"} {
+		t.Run(stop, func(t *testing.T) {
+			f := newFixture(t)
+			for _, body := range []string{"a", "b", "c"} {
+				f.start(t, body, body)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var seen []string
+			f.store.beforePeek = func(id string) error {
+				seen = append(seen, id)
+				if len(seen) == 1 {
+					r := f.store.lookup(id)
+					r.session.ExpiresAt = r.session.CreatedAt
+					if stop == "context" {
+						cancel()
+					}
+					return nil
+				}
+				return io.ErrUnexpectedEOF
+			}
+			n, err := f.Sweep(ctx, 100)
+			assert.Zero(t, n)
+			assert.ErrorIs(t, err, blobxfer.ErrInvalid)
+			if stop == "context" {
+				assert.ErrorIs(t, err, context.Canceled)
+				assert.Len(t, seen, 1)
+			} else {
+				assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+				assert.Len(t, seen, 2)
+			}
+		})
+	}
+}
