@@ -46,6 +46,9 @@ behavior, or provider workflows live here.
 - **Handle filesystems portably.** `fslink` classifies and creates symlinks
   and Windows junctions, `fsname` cleans names for every modern OS and file
   system, and `pathresolve` canonicalizes paths for containment checks.
+- **Sign HTTP requests.** [`requestsign`](requestsign/) signs requests to a
+  pinned HTTPS endpoint and verifies the signature, body digest, and single
+  use of each nonce before returning the signing key ID.
 - **Keep JSON numbers exact.** [`jsonexact`](jsonexact/) preserves numeric
   literals decoded into `any` without rounding IDs through `float64`.
 - **Place times on calendar days.** `civiltime` gives the instants that make
