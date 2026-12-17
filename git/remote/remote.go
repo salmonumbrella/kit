@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -231,16 +233,83 @@ func CloneURLIdentity(remoteURL string) string {
 	return host + "/" + repoPath
 }
 
+var (
+	hostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+	forgePath = regexp.MustCompile(`^[\pL\pN._~+/-]+$`)
+)
+
+// RepositoryKey returns a credential-free "host/group/repo" key for HTTPS
+// and absolute ssh:// URLs, or the forge shorthand git@host:group/repo.
+// It preserves nondefault ports, nested groups and path case. Local paths,
+// ambiguous or escaped spellings and unsupported transports return "", false.
+func RepositoryKey(remoteURL string) (string, bool) {
+	if strings.ContainsAny(remoteURL, "%?#") {
+		return "", false
+	}
+	// Only the conventional git user makes a relative SCP path a forge path.
+	// Split at the last colon to allow a bracketed IPv6 host.
+	scp, shorthand := strings.CutPrefix(remoteURL, "git@")
+	if shorthand {
+		i := strings.LastIndexByte(scp, ':')
+		if i < 0 || strings.ContainsAny(scp[:i], "/@") {
+			return "", false
+		}
+		remoteURL = "ssh://" + scp[:i] + "/" + scp[i+1:]
+	}
+	u, err := url.Parse(remoteURL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") || !validKeyHost(u) {
+		return "", false
+	}
+	if shorthand && u.Port() != "" {
+		return "", false
+	}
+	if u.User != nil && (u.User.Username() == "" || strings.HasPrefix(u.User.Username(), "-") || strings.Count(remoteURL, "@") > 1) {
+		return "", false
+	}
+	repo, absolute := strings.CutPrefix(u.Path, "/")
+	repo = strings.TrimSuffix(repo, ".git")
+	if !absolute || strings.HasPrefix(repo, "~") || !strings.Contains(repo, "/") ||
+		!forgePath.MatchString(repo) || validatePathValue("repo", repo, true, false) != nil {
+		return "", false
+	}
+	return normalizedURLHost(u) + "/" + repo, true
+}
+
+func validKeyHost(u *url.URL) bool {
+	if strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 || port[0] == '0' {
+			return false
+		}
+	}
+	if strings.HasPrefix(u.Host, "[") {
+		return net.ParseIP(u.Hostname()) != nil
+	}
+	for label := range strings.SplitSeq(u.Hostname(), ".") {
+		if !hostLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func cloneURLHost(remoteURL string) string {
 	if parsed, err := url.Parse(remoteURL); err == nil && parsed.Host != "" {
-		host := strings.ToLower(parsed.Hostname())
-		port := parsed.Port()
-		if port == "" || port == defaultPort(parsed.Scheme) {
-			return host
-		}
-		return net.JoinHostPort(host, port)
+		return normalizedURLHost(parsed)
 	}
 	return NormalizeHost(RemoteHost(remoteURL))
+}
+
+func normalizedURLHost(parsed *url.URL) string {
+	host := strings.ToLower(parsed.Hostname())
+	port := parsed.Port()
+	if port == "" || port == defaultPort(parsed.Scheme) {
+		return host
+	}
+	return net.JoinHostPort(host, port)
 }
 
 func defaultPort(scheme string) string {
