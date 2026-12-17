@@ -30,7 +30,7 @@ behavior, or provider workflows live here.
 - **Store content safely.** `packstore` keeps a mixed loose-and-packed
   content-addressed store, `pack` implements the sealed-immutable pack
   container format, and `backup` snapshots metadata plus content-addressed
-  file trees.
+  file trees. `devicecred` issues and verifies revocable device credentials.
 - **Write files without corruption.** `atomicfile` writes so readers see old
   or new content, never a partial file; `safefileio` hardens file I/O for
   local runtime state.
