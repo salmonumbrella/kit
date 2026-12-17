@@ -5,8 +5,13 @@
 // @method, @target-uri, content-digest (SHA-256), content-type and the
 // configured headers in order. Each covered field must occur once, with
 // an ASCII value free of surrounding whitespace. Signing supplies an empty
-// value for absent fields. Include Authorization and any application headers
-// whose integrity matters. Trailers and content encodings are unsupported.
+// value for absent fields. Request paths must be unescaped, with no percent
+// signs, backslashes, double slashes or dot segments. Queries must contain no
+// spaces, # or backslashes and must parse with url.ParseQuery; invalid targets
+// return ErrInvalid. Cover headers that a transport may add, drop or rewrite,
+// such as User-Agent or Accept-Encoding, only when explicitly set.
+// Include Authorization and any application headers whose integrity matters.
+// Trailers and content encodings are unsupported.
 // Signature parameters are created, expires, nonce (24 random bytes in raw
 // base64url), keyid and alg. Lifetime is a whole number of seconds up to 90.
 // Headers and request target together are limited to 16 KiB.
@@ -19,8 +24,10 @@
 // Configure ExternalURL from trusted settings. For a public request to
 // https://example.test/api/items, use https://example.test if the server
 // receives /api/items, or https://example.test/api if a trusted proxy strips
-// /api. Host and forwarding headers never supply the signed origin. Restrict
-// access to that listener and enforce TLS at the public boundary. Set request
+// /api. The proxy must preserve every covered field, including empty values;
+// a missing covered field fails verification. Host and forwarding headers never
+// supply the signed origin. Restrict access to that listener and enforce TLS
+// at the public boundary. Set request
 // deadlines and size limits appropriate to the application's memory budget.
 //
 // Only a successful Verify authenticates a key. Resolve permissions from that

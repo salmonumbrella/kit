@@ -219,6 +219,26 @@ func TestVerifyAmbiguousTarget(t *testing.T) {
 	}
 }
 
+func TestVerifyMissingCoveredEmptyField(t *testing.T) {
+	out, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin, nil)
+	require.NoError(t, err)
+	require.NoError(t, Sign(t.Context(), out, Profile{}, fixtureKey(), instant))
+	require.Equal(t, []string{""}, out.Header.Values("Content-Type"))
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	r.Header = out.Header.Clone()
+	v := verifier()
+	v.Profile = Profile{}
+	got, err := v.Verify(t.Context(), r)
+	require.NoError(t, err)
+	assert.Equal(t, "key-1", got.KeyID)
+
+	r.Header.Del("Content-Type")
+	got, err = v.Verify(t.Context(), r)
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Zero(t, got)
+}
+
 func TestVerifyEmptyBody(t *testing.T) {
 	out, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin, nil)
 	require.NoError(t, err)
