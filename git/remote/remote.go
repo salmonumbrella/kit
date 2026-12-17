@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 // Identity identifies a repository on a forge host.
@@ -247,27 +246,20 @@ var (
 // lowercase .git suffix. Whitespace, escaped hosts or paths, local paths and
 // ambiguous spellings or unsupported transports return "", false.
 func RepositoryKey(remoteURL string) (string, bool) {
-	if strings.ContainsAny(remoteURL, "?#") || strings.IndexFunc(remoteURL, unicode.IsSpace) >= 0 {
+	if strings.ContainsAny(remoteURL, "?#") {
 		return "", false
 	}
 	// Only the conventional git user makes a relative SCP path a forge path.
 	scp, shorthand := strings.CutPrefix(remoteURL, "git@")
 	if shorthand {
 		host, path, ok := strings.Cut(scp, ":")
-		if !ok || strings.ContainsAny(host, "/@[]") || strings.Contains(path, ":") {
+		if !ok || strings.ContainsAny(host, "/@[]") {
 			return "", false
 		}
 		remoteURL = "ssh://" + host + "/" + path
 	}
 	u, err := url.Parse(remoteURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") || !validKeyHost(u) || strings.Contains(u.EscapedPath(), "%") {
-		return "", false
-	}
-	authority, _, _ := strings.Cut(strings.SplitN(remoteURL, "://", 2)[1], "/")
-	if i := strings.LastIndexByte(authority, '@'); i >= 0 {
-		authority = authority[i+1:]
-	}
-	if strings.Contains(authority, "%") {
 		return "", false
 	}
 	if u.User != nil && (u.User.Username() == "" || strings.HasPrefix(u.User.Username(), "-") || strings.Count(remoteURL, "@") > 1) {
