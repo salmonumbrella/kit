@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -105,12 +107,69 @@ func ValidateRemoteIdentity(id Identity, remoteURL string) error {
 // ValidateRemoteHost verifies that remoteURL belongs to expectedHost when the
 // remote spelling exposes a host. Local paths and file:// remotes are accepted.
 func ValidateRemoteHost(expectedHost, remoteURL string) error {
+	if err := validateRemoteURLSyntax(remoteURL); err != nil {
+		return err
+	}
 	actualHost := RemoteHost(remoteURL)
 	if actualHost == "" {
 		return nil
 	}
 	if NormalizeHost(actualHost) != NormalizeHost(expectedHost) {
 		return fmt.Errorf("clone remote host %q does not match configured platform host %q", actualHost, expectedHost)
+	}
+	return nil
+}
+
+func validateRemoteURLSyntax(remoteURL string) error {
+	remoteURL = strings.TrimSpace(remoteURL)
+	if remoteURL == "" || IsLocal(remoteURL) {
+		return nil
+	}
+	if strings.ContainsAny(remoteURL, "\r\n\x00") {
+		return fmt.Errorf("remote URL %q contains a control character", remoteURL)
+	}
+	if scheme, rest, ok := strings.Cut(remoteURL, "://"); ok {
+		if strings.ContainsRune(remoteURL, '#') {
+			return fmt.Errorf("remote URL %q must not contain a fragment", remoteURL)
+		}
+		lowerScheme := strings.ToLower(scheme)
+		if (lowerScheme == "ssh" || lowerScheme == "git+ssh" || lowerScheme == "ssh+git") && strings.ContainsRune(remoteURL, '?') {
+			return fmt.Errorf("ssh remote URL %q must not contain a query string", remoteURL)
+		}
+		authority, _, _ := strings.Cut(rest, "/")
+		if strings.ContainsAny(authority, `%?\`) {
+			return fmt.Errorf("remote URL %q contains an ambiguous authority", remoteURL)
+		}
+		u, err := url.Parse(remoteURL)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("invalid remote URL %q", remoteURL)
+		}
+		rawHost := authority
+		if at := strings.LastIndex(rawHost, "@"); at >= 0 {
+			rawHost = rawHost[at+1:]
+		}
+		if rawHost != u.Host {
+			return fmt.Errorf("remote URL %q has ambiguous host authority", remoteURL)
+		}
+		if strings.HasPrefix(u.Hostname(), "-") {
+			return fmt.Errorf("remote URL %q has invalid host %q", remoteURL, u.Hostname())
+		}
+		if u.User != nil && strings.HasPrefix(u.User.Username(), "-") {
+			return fmt.Errorf("remote URL %q has invalid user %q", remoteURL, u.User.Username())
+		}
+		return nil
+	}
+	if prefix, _, ok := strings.Cut(remoteURL, ":"); ok && !strings.Contains(prefix, "/") {
+		if strings.ContainsAny(prefix, "%?#\\ \t") {
+			return fmt.Errorf("remote URL %q contains an ambiguous host prefix", remoteURL)
+		}
+		host := prefix
+		if at := strings.LastIndex(host, "@"); at >= 0 {
+			host = host[at+1:]
+		}
+		if host == "" || strings.HasPrefix(host, "-") {
+			return fmt.Errorf("remote URL %q has invalid host %q", remoteURL, host)
+		}
 	}
 	return nil
 }
@@ -174,16 +233,81 @@ func CloneURLIdentity(remoteURL string) string {
 	return host + "/" + repoPath
 }
 
+var (
+	hostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+	forgePath = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+$`)
+)
+
+// RepositoryKey returns a credential-free "host/group/repo" key for HTTPS
+// and absolute ssh:// URLs, or the forge shorthand git@host:group/repo.
+// Hosts use ASCII DNS labels without underscores, trailing dots, or brackets.
+// Paths use ASCII letters, digits, and ._~+- with slash-separated components.
+// It preserves nondefault ports, nested groups and path case, and removes one
+// lowercase .git suffix. Whitespace, escaped hosts or paths, local paths and
+// ambiguous spellings or unsupported transports return "", false.
+func RepositoryKey(remoteURL string) (string, bool) {
+	if strings.ContainsAny(remoteURL, "?#") {
+		return "", false
+	}
+	// Only the conventional git user makes a relative SCP path a forge path.
+	scp, shorthand := strings.CutPrefix(remoteURL, "git@")
+	if shorthand {
+		host, path, ok := strings.Cut(scp, ":")
+		if !ok || strings.ContainsAny(host, "/@[]") {
+			return "", false
+		}
+		remoteURL = "ssh://" + host + "/" + path
+	}
+	u, err := url.Parse(remoteURL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") || !validKeyHost(u) || strings.Contains(u.EscapedPath(), "%") {
+		return "", false
+	}
+	if u.User != nil && (u.User.Username() == "" || strings.HasPrefix(u.User.Username(), "-") || strings.Count(remoteURL, "@") > 1) {
+		return "", false
+	}
+	repo, absolute := strings.CutPrefix(u.Path, "/")
+	repo = strings.TrimSuffix(repo, ".git")
+	if !absolute || strings.HasPrefix(repo, "~") || !strings.Contains(repo, "/") ||
+		!forgePath.MatchString(repo) || validatePathValue("repo", repo, true, false) != nil {
+		return "", false
+	}
+	return normalizedURLHost(u) + "/" + repo, true
+}
+
+func validKeyHost(u *url.URL) bool {
+	if strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil || port[0] == '0' {
+			return false
+		}
+	}
+	if strings.ContainsAny(u.Host, "[]") {
+		return false
+	}
+	for label := range strings.SplitSeq(u.Hostname(), ".") {
+		if !hostLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func cloneURLHost(remoteURL string) string {
 	if parsed, err := url.Parse(remoteURL); err == nil && parsed.Host != "" {
-		host := strings.ToLower(parsed.Hostname())
-		port := parsed.Port()
-		if port == "" || port == defaultPort(parsed.Scheme) {
-			return host
-		}
-		return net.JoinHostPort(host, port)
+		return normalizedURLHost(parsed)
 	}
 	return NormalizeHost(RemoteHost(remoteURL))
+}
+
+func normalizedURLHost(parsed *url.URL) string {
+	host := strings.ToLower(parsed.Hostname())
+	port := parsed.Port()
+	if port == "" || port == defaultPort(parsed.Scheme) {
+		return host
+	}
+	return net.JoinHostPort(host, port)
 }
 
 func defaultPort(scheme string) string {
