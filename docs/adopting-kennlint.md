@@ -2,7 +2,7 @@
 type: Guide
 title: "Adopting the shared Go lint policy (kennlint)"
 description: "Adopt the shared Go lint policy, workflow checks, Markdown frontmatter validation, and repeated runs of changed tests."
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-14T19:05:08Z" }
+generated: { by: codex/gpt-6, at: "2026-12-19T22:05:09Z" }
 ---
 
 # Adopting the shared Go lint policy (kennlint)
@@ -71,6 +71,36 @@ in its overlay.
 For non-Go test files (TypeScript/JavaScript, Python, Rust, and Swift), pin `"go:go.kenn.io/kit/cmd/kennlint"` in `mise.toml` and run `kennlint benchfiles [path ...]` in CI and `prek.toml` hooks instead of duplicating per-repo checker scripts. A directory walk skips `.git`, `.worktrees`, `.claude`, `.t3`, `node_modules`, `.venv`, `venv`, `target`, `.build`, `vendor`, `dist`, `build`, and `__pycache__`; name a directory or file explicitly to scan it. Suppress a verified exception with `// kennlint:ignore benchtest: <reason>` (or `# kennlint:ignore benchtest: <reason>` in Python).
 
 When an external engine ceiling forces a large Go fixture (for example, an integration test crossing a hardcoded index parameter limit), suppress the line with `//nolint:kennlint // benchtest: <reason>`. Repositories with an existing backlog can set `benchtest.enabled: false` temporarily while burning it down.
+
+## Setting up Markdown checks
+
+From a checkout with Git, Go, Make and prek, preview the patch before applying
+it. The repository needs no Go module. Use a build of kennlint containing
+the setup command. Generated checks pin the published checker separately.
+
+```sh
+kennlint okf setup
+kennlint okf setup -apply
+prek install
+kennlint okf audit -json
+```
+
+Each command accepts a checkout directory as its last argument (run
+`prek install` inside that directory). Setup appends missing instructions,
+a Make target and a staged hook, and adds a dedicated PR workflow. It leaves
+conflicting integrations for review and applies independent additions. Run
+setup again to see any outstanding work. Stage new pages before running
+`make lint-frontmatter`. See the [docs profile](adopting-docs.md) for repairs.
+
+Audit reads configuration without executing repository code or checking
+page contents. It recognizes direct commands, common Make and shell wrappers,
+prek and pre-commit hooks, local reusable workflows and the Kenn frontmatter
+action. Review custom conditions, path filters and indirect commands by hand
+when the audit cannot verify them. Install hooks in each clone separately.
+
+Audit reports one boolean per check, including PR reachability, full checkout
+history and the base SHA. Exit status 1 means missing checks or manual review,
+and 2 means invalid arguments or a read, parse or write error.
 
 ## Adopting a repository
 

@@ -45,6 +45,8 @@ provider workflows to this repo unless the package already owns that concern.
 
 ## Content Hygiene
 
+- Run `make lint-frontmatter` after staging new docs and before opening a PR.
+
 - Never name private downstream projects or other private codebases in public
   artifacts. Describe reusable requirements generically and scrub public
   surfaces before publishing.

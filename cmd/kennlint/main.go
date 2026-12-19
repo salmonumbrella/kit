@@ -7,6 +7,7 @@
 //	kennlint sql [path ...]
 //	kennlint benchfiles [path ...]
 //	kennlint frontmatter [-changed REF] [-fix] [-type-rule GLOB=TYPE] [-by ACTOR] [-description TEXT] [-exclude GLOB] [path ...]
+//	kennlint okf {setup [-apply]|audit [-json]} [dir]
 //	kennlint stress -base REF [-cap 10m]
 //	kennlint config [-overlay FILE] [-out FILE] [-check]
 //	kennlint baseline {generate|check} [flags] REPORT...
@@ -47,6 +48,7 @@ const usage = `usage:
                                              target, .build, vendor, dist, build, and __pycache__. Name one
                                              as a path to scan it.
   kennlint frontmatter [flags] [path ...]    check tracked Markdown metadata
+  kennlint okf {setup|audit} [flags] [dir]   install or inspect Markdown checks
   kennlint stress -base REF [flags]          repeat tests added or edited since REF under the race detector
   kennlint config [flags]                    render .golangci.yml from the canonical config and an overlay
   kennlint baseline {generate|check} [flags] REPORT...   record or check unsuppressed findings
@@ -113,6 +115,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		if n > 0 {
 			return 1
 		}
+	case "okf":
+		return runOKF(args[1:], stdout, stderr)
 	case "frontmatter":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		n, err := runFrontmatter(ctx, args[1:], stdout, stderr)
