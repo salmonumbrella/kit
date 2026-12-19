@@ -101,7 +101,7 @@ func inspectOKF(dir string, audit, apply, machine bool, out, stderr io.Writer) (
 	}
 	defer root.Close()
 	files := map[string]string{}
-	names := []string{"AGENTS.md", "Makefile", "prek.toml", ".pre-commit-config.yaml", ".pre-commit-config.yml", ".githooks/pre-commit", ".husky/pre-commit", "GNUmakefile"}
+	names := []string{"package.json", "AGENTS.md", "Makefile", "prek.toml", ".pre-commit-config.yaml", ".pre-commit-config.yml", ".githooks/pre-commit", ".husky/pre-commit", "GNUmakefile"}
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return 2, err

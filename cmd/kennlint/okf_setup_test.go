@@ -100,3 +100,36 @@ func TestOKFCustomHook(t *testing.T) {
 func TestOKFKit(t *testing.T) {
 	runWiring(t, 0, "../..", "audit")
 }
+
+func TestOKFWrappers(t *testing.T) {
+	for _, tc := range []struct{ command, script string }{
+		{"make frontmatter", "tools/check_frontmatter.sh"},
+		{"make docs-frontmatter", "docs/scripts/frontmatter.sh"},
+		{"bun run check:docs", "scripts/check-docs.sh"},
+		{"scripts/check-docs.sh", "scripts/check-docs.sh"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			files := map[string]string{
+				"AGENTS.md":    "Follow adopting-docs.md and run " + tc.command,
+				"Makefile":     strings.TrimPrefix(tc.command, "make ") + ":\n\t@bash " + tc.script + "\n",
+				"package.json": `{"scripts":{"check:docs":"bash scripts/check-docs.sh"}}`,
+				"prek.toml":    strings.Replace(prekHook, pinnedChecker+" --", tc.command, 1),
+				tc.script:      "base=$(git rev-parse --verify \"${1-HEAD}^{commit}\")\nGOTOOLCHAIN=go1.27.5 go run go.kenn.io/kit/cmd/kennlint@v0.71.0 \\\n frontmatter -changed \"$base\" -- guide.md",
+			}
+			workflow, _, _ := strings.Cut(prCheck, "          git rev-parse")
+			files[".github/workflows/docs.yml"] = strings.Replace(workflow, "on: pull_request", "on:\n  pull_request:\n    branches: [main]\n    paths: ['**/*.md']", 1) + "          " + tc.script + " \"$FRONTMATTER_BASE\"\n"
+			checks, changes, review, err := planOKF(files)
+			require.NoError(t, err)
+			assert.Empty(t, changes)
+			assert.Empty(t, review)
+			for _, check := range checks {
+				assert.True(t, check.OK, check.Name)
+			}
+			delete(files, tc.script)
+			checks, _, _, err = planOKF(files)
+			require.NoError(t, err)
+			assert.False(t, checks[1].OK)
+			assert.False(t, checks[3].OK)
+		})
+	}
+}

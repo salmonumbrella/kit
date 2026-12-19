@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
@@ -12,16 +13,22 @@ import (
 )
 
 var (
-	positionalBase     = regexp.MustCompile(`\$\{1(?::\?[^}]*)?\}\^\{commit\}`)
-	frontmatterCommand = regexp.MustCompile(`(?m)^\s*@?(?:if ! )?(?:xargs -0 (?:-r )?)?(?:go run (?:\./cmd/|go\.kenn\.io/kit/cmd/))?kennlint(?:@[^\s]+)?\s+frontmatter(?:\s|$)`)
-	scriptRef          = regexp.MustCompile(`scripts/[a-zA-Z0-9_-]*(?:frontmatter|docs-changed)[a-zA-Z0-9_-]*\.sh`)
-	makeTarget         = regexp.MustCompile("(?m)^((?:lint-frontmatter(?:-changed)?|docs-frontmatter|check-frontmatter))[ \t]*:.*\n(?:\t.*(?:\n|$))+")
-	makeInvocation     = regexp.MustCompile(`^(?:\./scripts/run-hook-go.sh )?make ([a-z-]+)(?: |$)`)
+	positionalBase     = regexp.MustCompile(`\$\{1(?::?[-?][^}]*)?\}\^\{commit\}`)
+	frontmatterCommand = regexp.MustCompile(`(?m)^\s*@?(?:if ! )?(?:xargs -0 (?:-r )?)?(?:GOTOOLCHAIN=go[0-9.]+ )?(?:go run (?:\./cmd/|go\.kenn\.io/kit/cmd/))?kennlint(?:@[^\s]+)?\s+(?:\\\s+)?frontmatter(?:\s|$)`)
+	scriptRef          = regexp.MustCompile(`(?:docs/scripts|scripts|tools)/[a-zA-Z0-9_-]*(?:frontmatter|check-docs)[a-zA-Z0-9_-]*\.sh`)
+	makeTarget         = regexp.MustCompile("(?m)^((?:lint-frontmatter(?:-changed)?|docs-frontmatter|check-frontmatter|frontmatter))[ \t]*:.*\n(?:\t.*(?:\n|$))+")
+	makeInvocation     = regexp.MustCompile(`^(?:\./scripts/run-hook-go.sh )?make ([a-z-]+)(?:\s|$)`)
 )
 
 // Resolve only known Make recipes and direct script references. An inventory
 // must never execute a repository's hooks, build commands or workflows.
 func resolveCheck(files map[string]string, run string) string {
+	if run == "bun run check:docs" {
+		var pkg struct{ Scripts map[string]string }
+		if json.Unmarshal([]byte(files["package.json"]), &pkg) == nil {
+			run = pkg.Scripts["check:docs"]
+		}
+	}
 	if m := makeInvocation.FindStringSubmatch(run); m != nil {
 		for _, target := range makeTarget.FindAllStringSubmatch(files["Makefile"], -1) {
 			if target[1] == m[1] {
@@ -30,7 +37,7 @@ func resolveCheck(files map[string]string, run string) string {
 			}
 		}
 	}
-	if script := scriptRef.FindString(run); script != "" && (strings.HasPrefix(run, "bash ") || strings.HasPrefix(run, "./scripts/") || strings.Contains(run, "\tbash ")) {
+	if script := scriptRef.FindString(run); script != "" && (strings.HasPrefix(run, "bash ") || strings.HasPrefix(run, "./scripts/") || strings.HasPrefix(run, script) || strings.Contains(run, "\tbash ") || strings.Contains(run, "\t@bash ")) {
 		run += "\n" + files[script]
 	}
 	return run
@@ -45,11 +52,20 @@ func planOKF(files map[string]string) ([]wiringCheck, []addition, []string, erro
 	_, lower := files["makefile"]
 	command := "make lint-frontmatter"
 	local := false
-	for _, target := range []string{"make lint-frontmatter", "make docs-frontmatter", "make check-frontmatter"} {
+	for _, target := range []string{"make lint-frontmatter", "make docs-frontmatter", "make check-frontmatter", "make frontmatter", "bun run check:docs"} {
 		if !gnu && !lower && frontmatterCommand.MatchString(resolveCheck(files, target)) {
 			command = target
 			local = true
 			break
+		}
+	}
+	if !local || !strings.Contains(agents, command) {
+		for _, script := range scriptRef.FindAllString(agents, -1) {
+			if frontmatterCommand.MatchString(files[script]) {
+				command = script
+				local = true
+				break
+			}
 		}
 	}
 	ambiguous := gnu || lower || !local && strings.Contains(makefile, "frontmatter:")
@@ -71,7 +87,7 @@ func planOKF(files map[string]string) ([]wiringCheck, []addition, []string, erro
 		changes = append(changes, addition{"Makefile", lintTarget})
 	}
 	if !hook {
-		if conflict {
+		if conflict || strings.Contains(agents, "pre-commit hook") {
 			review = append(review, "integrate frontmatter with the existing pre-commit hook")
 		} else {
 			changes = append(changes, addition{"prek.toml", prekHook})
@@ -182,6 +198,21 @@ func prTrigger(on any) (pr, docs bool) {
 			return false, false
 		}
 		settings, _ := filters.(map[string]any)
+		if branches, ok := settings["branches"].([]any); ok && slices.Contains(branches, any("main")) {
+			delete(settings, "branches")
+		}
+		if paths, ok := settings["paths"].([]any); ok && len(settings) == 1 {
+			covers := false
+			for _, pattern := range paths {
+				if pattern == "**/*.md" || pattern == "**" {
+					covers = true
+				}
+				if glob, ok := pattern.(string); ok && strings.HasPrefix(glob, "!") {
+					return true, false
+				}
+			}
+			return true, covers
+		}
 		return true, len(settings) == 0
 	}
 	return false, false
@@ -192,7 +223,7 @@ type prWiring struct{ checker, docs, history, base bool }
 func (p prWiring) complete() bool { return p.checker && p.docs && p.history && p.base }
 
 func allowsDocs(condition string) bool {
-	return condition == "" || condition == "github.event_name == 'pull_request'"
+	return condition == "github.event_name != 'workflow_dispatch'" || condition == "" || condition == "github.event_name == 'pull_request'"
 }
 
 func auditWorkflows(files map[string]string) (prWiring, error) {
@@ -274,14 +305,16 @@ func usesBase(run string, envs ...map[string]string) bool {
 		maps.Copy(vars, env)
 	}
 	for k, v := range vars {
-		if v != sha && v != merge {
+		if v != sha && v != merge && v != "${{ github.event.pull_request.base.sha || github.event.before }}" {
 			continue
 		}
 		for _, ref := range []string{"$" + k, "$(" + k + ")", "${" + k + "}", "${" + k + "-HEAD}"} {
 			if strings.Contains(clean, "-changed "+ref+" ") || strings.HasSuffix(clean, "-changed "+ref) {
 				return true
 			}
-			if strings.Contains(clean, "-changed $base") && strings.Contains(clean, "base=$(git rev-parse") && (strings.Contains(clean, ref+"^{commit}") || strings.Contains(clean, ".sh "+ref+"\n") && positionalBase.MatchString(clean)) {
+			passed := strings.Contains(clean, ".sh "+ref+"\n")
+			direct := strings.Contains(clean, ref+"^{commit}") || passed && positionalBase.MatchString(clean)
+			if strings.Contains(clean, "-changed $base") && (strings.Contains(clean, "base=$(git rev-parse") && direct || passed && strings.Contains(clean, "base=${1?")) {
 				return true
 			}
 		}
