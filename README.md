@@ -3,13 +3,14 @@
 <p align="center">
   <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.27.5+-00ADD8?logo=go" alt="Go 1.27.5+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="https://pkg.go.dev/go.kenn.io/kit"><img src="https://pkg.go.dev/badge/go.kenn.io/kit.svg" alt="Go Reference"></a>
+  <a href="https://pkg.go.dev/go.kenn.io/kit"><img src="https://img.shields.io/badge/Docs-pkg.go.dev-blue" alt="Docs"></a>
+  <a href="https://discord.gg/fDnmxB8Wkq"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&amp;logoColor=white" alt="Discord"></a>
 </p>
 
 <p align="center">
-  <a href="https://pkg.go.dev/go.kenn.io/kit">API Reference</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="AGENTS.md">Agent Guide</a>
+  <a href="#installation">Setup Guide</a> ·
+  <a href="https://pkg.go.dev/go.kenn.io/kit">API Reference</a>
 </p>
 
 **Reusable Go building blocks for Kenn CLI and developer tools.**
